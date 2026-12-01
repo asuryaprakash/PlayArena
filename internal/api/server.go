@@ -171,6 +171,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/food/items", s.requireRole(rolesFrontDesk, s.handleFoodItems))
 	s.mux.HandleFunc("/api/v1/food/items/", s.requireRole(rolesAdmin, s.handleFoodItemByID))
 	s.mux.HandleFunc("/api/v1/food/orders", s.requireRole(rolesFrontDesk, s.handleFoodOrders))
+	s.mux.HandleFunc("/api/v1/parties/availability", s.requireRole(rolesFrontDesk, s.handlePartyAvailability))
+	s.mux.HandleFunc("/api/v1/parties", s.requireRole(rolesFrontDesk, s.handlePartyBookings))
+	s.mux.HandleFunc("/api/v1/parties/", s.requireRole(rolesFrontDesk, s.handlePartyBookingByID))
 	s.mux.HandleFunc("/api/v1/finance/report", s.requireRole(rolesAdmin, s.handleFinanceReport))
 	s.mux.HandleFunc("/api/v1/expenses", s.requireRole(rolesAdmin, s.handleExpenses))
 	s.mux.HandleFunc("/api/v1/expenses/", s.requireRole(rolesAdmin, s.handleExpenseByID))
@@ -241,9 +244,9 @@ func (s *Server) requireRole(allowed []string, next http.HandlerFunc) http.Handl
 func allowedTabsForRole(role string) ([]string, string) {
 	switch role {
 	case "admin":
-		return []string{"dashboard", "scanner", "walkin", "food", "customers", "memberships", "maintenance", "finance", "audit", "admin"}, "dashboard"
+		return []string{"dashboard", "scanner", "walkin", "parties", "food", "customers", "memberships", "maintenance", "finance", "audit", "admin"}, "dashboard"
 	case "front_desk":
-		return []string{"dashboard", "scanner", "walkin", "food", "customers", "memberships"}, "dashboard"
+		return []string{"dashboard", "scanner", "walkin", "parties", "food", "customers", "memberships"}, "dashboard"
 	case "maintenance":
 		return []string{"dashboard", "maintenance"}, "maintenance"
 	case "lifeguard", "play_attendant":
@@ -1730,6 +1733,126 @@ func (s *Server) handleFoodOrders(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) handlePartyAvailability(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	q := r.URL.Query()
+	resp, err := s.store.CheckPartyAvailability(r.Context(), q.Get("date"), q.Get("start_time"), q.Get("end_time"), q.Get("zone_access"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handlePartyBookings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		list, err := s.store.ListPartyBookings(r.Context(), q.Get("date"), q.Get("status"), limit)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	case http.MethodPost:
+		var req models.PartyBooking
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		req.CreatedBy = getClaims(r).Username
+		created, err := s.store.CreatePartyBooking(r.Context(), req)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if strings.TrimSpace(created.HostEmail) != "" {
+			created.EmailStatus = s.trySendPartyBookingEmail(r.Context(), created, false)
+		}
+		s.audit(r, "create", "party_booking", created.ID,
+			"Birthday booking "+created.BookingNumber+" for "+created.HostName+" on "+created.PartyDate+" ("+created.StartTime+"-"+created.EndTime+")",
+			map[string]interface{}{
+				"booking_number": created.BookingNumber, "party_date": created.PartyDate,
+				"start_time": created.StartTime, "end_time": created.EndTime,
+				"zone_access": created.ZoneAccess, "total_cents": created.TotalCents,
+			},
+		)
+		writeJSON(w, http.StatusCreated, created)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handlePartyBookingByID(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/parties/")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) == 2 && parts[1] == "status" && r.Method == http.MethodPatch {
+		var req struct {
+			Status string `json:"status"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		updated, err := s.store.UpdatePartyBookingStatus(r.Context(), parts[0], req.Status)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "party booking not found")
+				return
+			}
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.audit(r, "status_change", "party_booking", updated.ID, "Updated birthday booking "+updated.BookingNumber+" to "+updated.Status, map[string]interface{}{
+			"status": updated.Status, "party_date": updated.PartyDate,
+		})
+		writeJSON(w, http.StatusOK, updated)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "email" && r.Method == http.MethodPost {
+		var req struct {
+			Email string `json:"email"`
+		}
+		_ = decodeJSON(r, &req)
+		list, err := s.store.ListPartyBookings(r.Context(), "", "", 500)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		var target *models.PartyBooking
+		for i := range list {
+			if list[i].ID == parts[0] {
+				target = &list[i]
+				break
+			}
+		}
+		if target == nil {
+			writeError(w, http.StatusNotFound, "party booking not found")
+			return
+		}
+		if strings.TrimSpace(req.Email) != "" {
+			target.HostEmail = strings.TrimSpace(req.Email)
+		}
+		if strings.TrimSpace(target.HostEmail) == "" {
+			writeError(w, http.StatusBadRequest, "host email address is required")
+			return
+		}
+		status := s.trySendPartyBookingEmail(r.Context(), target, true)
+		if strings.HasPrefix(status, "Failed:") {
+			writeError(w, http.StatusBadGateway, status)
+			return
+		}
+		s.audit(r, "email", "party_booking", target.ID, "Emailed birthday booking confirmation "+target.BookingNumber+" to "+target.HostEmail, nil)
+		writeJSON(w, http.StatusOK, map[string]string{"status": status, "email": target.HostEmail})
+		return
+	}
+	writeError(w, http.StatusMethodNotAllowed, "unsupported route")
+}
+
 func (s *Server) handleFinanceReport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -2044,4 +2167,63 @@ func (s *Server) trySendWalkInInvoiceEmail(ctx context.Context, w *models.WalkIn
 	)
 	subject := fmt.Sprintf("[%s] Invoice %s", arenaName, w.BillNumber)
 	return s.sendCustomerHTML(ctx, w.GuardianEmail, subject, htmlBody, textBody, strict)
+}
+
+func (s *Server) trySendPartyBookingEmail(ctx context.Context, b *models.PartyBooking, strict bool) string {
+	st, _ := s.store.GetSettings(ctx)
+	arenaName := "PlayArena Center"
+	if st != nil && strings.TrimSpace(st.ArenaName) != "" {
+		arenaName = st.ArenaName
+	}
+	hHead, tHead := centerHeaderHTML(st, "Birthday Party Club Booking & Receipt", b.BookingNumber, b.PartyDate+" "+b.StartTime+"-"+b.EndTime)
+	pmLabel := formatPaymentModeName(b.PaymentMethod)
+	cashHTML, cashText := "", ""
+	if strings.EqualFold(b.PaymentMethod, "cash") || b.CashTenderedCents > 0 {
+		tend := b.CashTenderedCents
+		if tend <= 0 {
+			tend = b.TotalCents
+		}
+		cashHTML = fmt.Sprintf(`<tr><td style="padding:5px 0;color:#475569;">Cash Given / Change</td><td>%s / %s</td></tr>`,
+			html.EscapeString(fmtMoneyCents(st, tend)), html.EscapeString(fmtMoneyCents(st, b.CashChangeCents)))
+		cashText = fmt.Sprintf("Cash Given: %s | Change: %s\n", fmtMoneyCents(st, tend), fmtMoneyCents(st, b.CashChangeCents))
+	}
+	kidLine := b.BirthdayKidName
+	if b.BirthdayKidAge > 0 {
+		kidLine = fmt.Sprintf("%s (Age %d)", b.BirthdayKidName, b.BirthdayKidAge)
+	}
+	foodHTML, foodText := "", ""
+	if len(b.FoodItems) > 0 {
+		var parts []string
+		for _, fi := range b.FoodItems {
+			parts = append(parts, fmt.Sprintf("%dx %s", fi.Qty, fi.Name))
+		}
+		joined := strings.Join(parts, ", ")
+		foodHTML = fmt.Sprintf(`<tr><td style="padding:5px 0;color:#475569;">Add-on Food (%s)</td><td>%s</td></tr>`,
+			html.EscapeString(fmtMoneyCents(st, b.FoodTotalCents)), html.EscapeString(joined))
+		foodText = fmt.Sprintf("Add-on Food (%s): %s\n", fmtMoneyCents(st, b.FoodTotalCents), joined)
+	}
+	htmlBody := hHead + fmt.Sprintf(
+		`<table style="width:100%%;border-collapse:collapse;font-size:13px;">
+		   <tr><td style="padding:5px 0;color:#475569;">Host</td><td><strong>%s</strong> (%s)</td></tr>
+		   <tr><td style="padding:5px 0;color:#475569;">Birthday Star</td><td>%s</td></tr>
+		   <tr><td style="padding:5px 0;color:#475569;">Date &amp; Time</td><td><strong>%s</strong> (%s – %s)</td></tr>
+		   <tr><td style="padding:5px 0;color:#475569;">Facilities Reserved</td><td>%s (%d guests)</td></tr>
+		   %s
+		   <tr><td style="padding:5px 0;color:#475569;">Mode of Payment</td><td><strong>%s</strong></td></tr>
+		   %s
+		   <tr style="border-top:2px dashed #cbd5e1;font-size:16px;"><td style="padding-top:10px;"><strong>TOTAL PAID</strong></td><td style="padding-top:10px;"><strong>%s</strong></td></tr>
+		 </table></div>`,
+		html.EscapeString(b.HostName), html.EscapeString(b.HostPhone),
+		html.EscapeString(kidLine),
+		html.EscapeString(b.PartyDate), html.EscapeString(b.StartTime), html.EscapeString(b.EndTime),
+		html.EscapeString(strings.ReplaceAll(b.ZoneAccess, "_", " ")), b.GuestsCount,
+		foodHTML, html.EscapeString(pmLabel), cashHTML, html.EscapeString(fmtMoneyCents(st, b.TotalCents)),
+	)
+	textBody := tHead + fmt.Sprintf(
+		"Host: %s (%s)\nBirthday Star: %s\nDate & Time: %s (%s-%s)\nFacilities: %s (%d guests)\n%sMode of Payment: %s\n%sTOTAL PAID: %s\n",
+		b.HostName, b.HostPhone, kidLine, b.PartyDate, b.StartTime, b.EndTime, b.ZoneAccess, b.GuestsCount,
+		foodText, pmLabel, cashText, fmtMoneyCents(st, b.TotalCents),
+	)
+	subject := fmt.Sprintf("[%s] Birthday Party Confirmed — %s (%s)", arenaName, b.BookingNumber, b.PartyDate)
+	return s.sendCustomerHTML(ctx, b.HostEmail, subject, htmlBody, textBody, strict)
 }

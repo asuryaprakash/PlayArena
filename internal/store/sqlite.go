@@ -80,6 +80,15 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "zones", "walkin_price_cents", "INTEGER NOT NULL DEFAULT 29900"); err != nil {
 		return err
 	}
+	if err := s.ensureColumn(ctx, "zones", "party_price_cents", "INTEGER NOT NULL DEFAULT 499900"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "arena_settings", "party_both_price_cents", "INTEGER NOT NULL DEFAULT 899900"); err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "arena_settings", "party_packages_json", "TEXT NOT NULL DEFAULT '[]'"); err != nil {
+		return err
+	}
 	for _, col := range []string{"arena_address", "arena_phone", "arena_email", "audit_email_to", "smtp_host", "smtp_username", "smtp_password", "smtp_from", "last_audit_export_at", "last_audit_email_sent_at", "last_audit_email_status"} {
 		if err := s.ensureColumn(ctx, "arena_settings", col, "TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err
@@ -133,7 +142,7 @@ func (s *SQLiteStore) Migrate(ctx context.Context) error {
 func (s *SQLiteStore) ensureFinancialTransactionsFoodSource(ctx context.Context) error {
 	var ddl string
 	err := s.db.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='table' AND name='financial_transactions'`).Scan(&ddl)
-	if err != nil || strings.Contains(ddl, "'food_order'") {
+	if err != nil || (strings.Contains(ddl, "'food_order'") && strings.Contains(ddl, "'party_booking'")) {
 		return err
 	}
 	conn, err := s.db.Conn(ctx)
@@ -145,7 +154,7 @@ func (s *SQLiteStore) ensureFinancialTransactionsFoodSource(ctx context.Context)
 		`CREATE TABLE financial_transactions_v2 (
 			id TEXT PRIMARY KEY,
 			bill_number TEXT NOT NULL,
-			source TEXT NOT NULL CHECK(source IN ('walkin', 'membership', 'membership_renewal', 'food_order')),
+			source TEXT NOT NULL CHECK(source IN ('walkin', 'membership', 'membership_renewal', 'food_order', 'party_booking')),
 			reference_id TEXT NOT NULL DEFAULT '',
 			customer_name TEXT NOT NULL,
 			customer_phone TEXT NOT NULL DEFAULT '',
@@ -317,17 +326,17 @@ func (s *SQLiteStore) SeedDefaults(ctx context.Context) error {
 
 	// 1. Zones / Facilities
 	zones := []struct {
-		id, name, desc      string
-		cap, price, minA, maxA int
+		id, name, desc             string
+		cap, price, pprice, minA, maxA int
 	}{
-		{"swimming_pool", "Swimming Pool", "Heated 25m lap & leisure pool with shallow kids splash lane", 40, 29900, 3, 99},
-		{"kids_play", "Kids Play Area", "Indoor soft play, climbing frames, ball pit & toddler zone", 60, 24900, 1, 12},
+		{"swimming_pool", "Swimming Pool", "Heated 25m lap & leisure pool with shallow kids splash lane", 40, 29900, 599900, 3, 99},
+		{"kids_play", "Kids Play Area", "Indoor soft play, climbing frames, ball pit & toddler zone", 60, 24900, 499900, 1, 12},
 	}
 	for _, z := range zones {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO zones (id, name, description, max_capacity, walkin_price_cents, min_age, max_age, status, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
-			z.id, z.name, z.desc, z.cap, z.price, z.minA, z.maxA, now,
+			`INSERT INTO zones (id, name, description, max_capacity, walkin_price_cents, party_price_cents, min_age, max_age, status, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+			z.id, z.name, z.desc, z.cap, z.price, z.pprice, z.minA, z.maxA, now,
 		); err != nil {
 			return err
 		}
@@ -556,7 +565,7 @@ func (s *SQLiteStore) ListZones(ctx context.Context) ([]models.Zone, error) {
 		`SELECT z.id, z.name, z.description, z.max_capacity,
 		        (SELECT COUNT(*) FROM active_occupancy ao WHERE ao.zone_id = z.id)
 		        + COALESCE((SELECT SUM(w.kids_count + w.adults_count) FROM walkin_entries w WHERE w.status = 'inside' AND (w.zone_access = z.id OR w.zone_access = 'both' OR w.zone_access = 'all')), 0) AS occ,
-		        z.walkin_price_cents, z.min_age, z.max_age, z.status, z.updated_at
+		        z.walkin_price_cents, z.party_price_cents, z.min_age, z.max_age, z.status, z.updated_at
 		 FROM zones z ORDER BY z.id ASC`)
 	if err != nil {
 		return nil, err
@@ -565,7 +574,7 @@ func (s *SQLiteStore) ListZones(ctx context.Context) ([]models.Zone, error) {
 	out := []models.Zone{}
 	for rows.Next() {
 		var z models.Zone
-		if err := rows.Scan(&z.ID, &z.Name, &z.Description, &z.MaxCapacity, &z.CurrentOccupancy, &z.WalkInPriceCents, &z.MinAge, &z.MaxAge, &z.Status, &z.UpdatedAt); err != nil {
+		if err := rows.Scan(&z.ID, &z.Name, &z.Description, &z.MaxCapacity, &z.CurrentOccupancy, &z.WalkInPriceCents, &z.PartyPriceCents, &z.MinAge, &z.MaxAge, &z.Status, &z.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, z)
@@ -611,11 +620,14 @@ func (s *SQLiteStore) CreateZone(ctx context.Context, z models.Zone) (*models.Zo
 	if z.Status == "" {
 		z.Status = "open"
 	}
+	if z.PartyPriceCents <= 0 {
+		z.PartyPriceCents = 499900
+	}
 	now := nowISO()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO zones (id, name, description, max_capacity, walkin_price_cents, min_age, max_age, status, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		z.ID, z.Name, strings.TrimSpace(z.Description), z.MaxCapacity, z.WalkInPriceCents, z.MinAge, z.MaxAge, z.Status, now,
+		`INSERT INTO zones (id, name, description, max_capacity, walkin_price_cents, party_price_cents, min_age, max_age, status, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		z.ID, z.Name, strings.TrimSpace(z.Description), z.MaxCapacity, z.WalkInPriceCents, z.PartyPriceCents, z.MinAge, z.MaxAge, z.Status, now,
 	)
 	if err != nil {
 		return nil, err
@@ -647,13 +659,13 @@ func (s *SQLiteStore) UpdateZone(ctx context.Context, z models.Zone) (*models.Zo
 			z.MaxAge = 99
 		}
 		res, err = s.db.ExecContext(ctx,
-			`UPDATE zones SET name=?, description=?, max_capacity=?, walkin_price_cents=?, min_age=?, max_age=?, status=?, updated_at=? WHERE id=?`,
-			strings.TrimSpace(z.Name), strings.TrimSpace(z.Description), z.MaxCapacity, z.WalkInPriceCents, z.MinAge, z.MaxAge, z.Status, now, z.ID,
+			`UPDATE zones SET name=?, description=?, max_capacity=?, walkin_price_cents=?, party_price_cents=CASE WHEN ?>0 THEN ? ELSE party_price_cents END, min_age=?, max_age=?, status=?, updated_at=? WHERE id=?`,
+			strings.TrimSpace(z.Name), strings.TrimSpace(z.Description), z.MaxCapacity, z.WalkInPriceCents, z.PartyPriceCents, z.PartyPriceCents, z.MinAge, z.MaxAge, z.Status, now, z.ID,
 		)
 	} else {
 		res, err = s.db.ExecContext(ctx,
-			`UPDATE zones SET max_capacity=?, walkin_price_cents=CASE WHEN ?>0 THEN ? ELSE walkin_price_cents END, status=?, updated_at=? WHERE id=?`,
-			z.MaxCapacity, z.WalkInPriceCents, z.WalkInPriceCents, z.Status, now, z.ID,
+			`UPDATE zones SET max_capacity=?, walkin_price_cents=CASE WHEN ?>0 THEN ? ELSE walkin_price_cents END, party_price_cents=CASE WHEN ?>0 THEN ? ELSE party_price_cents END, status=?, updated_at=? WHERE id=?`,
+			z.MaxCapacity, z.WalkInPriceCents, z.WalkInPriceCents, z.PartyPriceCents, z.PartyPriceCents, z.Status, now, z.ID,
 		)
 	}
 	if err != nil {
@@ -2181,9 +2193,11 @@ func (s *SQLiteStore) GetMobilePassByPhone(ctx context.Context, phone string) (*
 func (s *SQLiteStore) GetSettings(ctx context.Context) (*models.ArenaSettings, error) {
 	var st models.ArenaSettings
 	var emailEnabledInt, custEmailInt int
+	var partyPkgsJSON string
 	err := s.db.QueryRowContext(ctx,
 		`SELECT arena_name, arena_address, arena_phone, arena_email, currency_code, currency_symbol,
 		        walkin_pool_price_cents, walkin_kids_price_cents, walkin_both_price_cents,
+		        party_both_price_cents, party_packages_json,
 		        customer_email_enabled, audit_email_enabled, audit_email_to, audit_email_frequency,
 		        smtp_host, smtp_port, smtp_username, smtp_password, smtp_from,
 		        last_audit_export_at, last_audit_email_sent_at, last_audit_email_status, updated_at
@@ -2191,6 +2205,7 @@ func (s *SQLiteStore) GetSettings(ctx context.Context) (*models.ArenaSettings, e
 	).Scan(
 		&st.ArenaName, &st.ArenaAddress, &st.ArenaPhone, &st.ArenaEmail, &st.CurrencyCode, &st.CurrencySymbol,
 		&st.WalkInPoolPriceCents, &st.WalkInKidsPriceCents, &st.WalkInBothPriceCents,
+		&st.PartyBothPriceCents, &partyPkgsJSON,
 		&custEmailInt, &emailEnabledInt, &st.AuditEmailTo, &st.AuditEmailFrequency,
 		&st.SMTPHost, &st.SMTPPort, &st.SMTPUsername, &st.SMTPPassword, &st.SMTPFrom,
 		&st.LastAuditExportAt, &st.LastAuditEmailSentAt, &st.LastAuditEmailStatus, &st.UpdatedAt,
@@ -2206,6 +2221,8 @@ func (s *SQLiteStore) GetSettings(ctx context.Context) (*models.ArenaSettings, e
 				WalkInPoolPriceCents: 29900,
 				WalkInKidsPriceCents: 24900,
 				WalkInBothPriceCents: 44900,
+				PartyBothPriceCents:  899900,
+				PartyPackages:        []models.PartyPackageRule{},
 				CustomerEmailEnabled: true,
 				AuditEmailFrequency:  "weekly",
 				SMTPPort:             587,
@@ -2217,6 +2234,13 @@ func (s *SQLiteStore) GetSettings(ctx context.Context) (*models.ArenaSettings, e
 	st.CustomerEmailEnabled = custEmailInt == 1
 	st.AuditEmailEnabled = emailEnabledInt == 1
 	st.SMTPPasswordSet = strings.TrimSpace(st.SMTPPassword) != ""
+	if st.PartyBothPriceCents <= 0 {
+		st.PartyBothPriceCents = 899900
+	}
+	_ = json.Unmarshal([]byte(partyPkgsJSON), &st.PartyPackages)
+	if st.PartyPackages == nil {
+		st.PartyPackages = []models.PartyPackageRule{}
+	}
 	if st.AuditEmailFrequency == "" {
 		st.AuditEmailFrequency = "weekly"
 	}
@@ -2252,6 +2276,36 @@ func (s *SQLiteStore) UpdateSettings(ctx context.Context, st models.ArenaSetting
 	if st.WalkInBothPriceCents <= 0 && existing != nil {
 		st.WalkInBothPriceCents = existing.WalkInBothPriceCents
 	}
+	if st.PartyBothPriceCents <= 0 && existing != nil {
+		st.PartyBothPriceCents = existing.PartyBothPriceCents
+	}
+	if st.PartyBothPriceCents <= 0 {
+		st.PartyBothPriceCents = 899900
+	}
+	if st.PartyPackages == nil {
+		if existing != nil && existing.PartyPackages != nil {
+			st.PartyPackages = existing.PartyPackages
+		} else {
+			st.PartyPackages = []models.PartyPackageRule{}
+		}
+	}
+	cleanPkgs := make([]models.PartyPackageRule, 0, len(st.PartyPackages))
+	for _, pkg := range st.PartyPackages {
+		if pkg.PriceCents <= 0 || len(pkg.ZoneIDs) == 0 {
+			continue
+		}
+		if strings.TrimSpace(pkg.ID) == "" {
+			pkg.ID = auth.NewID("ppkg")
+		}
+		pkg.Name = strings.TrimSpace(pkg.Name)
+		sort.Strings(pkg.ZoneIDs)
+		if pkg.Name == "" {
+			pkg.Name = strings.Join(pkg.ZoneIDs, " + ")
+		}
+		cleanPkgs = append(cleanPkgs, pkg)
+	}
+	st.PartyPackages = cleanPkgs
+	partyPkgsBytes, _ := json.Marshal(st.PartyPackages)
 	st.AuditEmailTo = strings.TrimSpace(st.AuditEmailTo)
 	st.AuditEmailFrequency = strings.ToLower(strings.TrimSpace(st.AuditEmailFrequency))
 	switch st.AuditEmailFrequency {
@@ -2288,11 +2342,12 @@ func (s *SQLiteStore) UpdateSettings(ctx context.Context, st models.ArenaSetting
 		`INSERT INTO arena_settings (
 		   id, arena_name, arena_address, arena_phone, arena_email, currency_code, currency_symbol,
 		   walkin_pool_price_cents, walkin_kids_price_cents, walkin_both_price_cents,
+		   party_both_price_cents, party_packages_json,
 		   customer_email_enabled, audit_email_enabled, audit_email_to, audit_email_frequency,
 		   smtp_host, smtp_port, smtp_username, smtp_password, smtp_from,
 		   last_audit_export_at, last_audit_email_sent_at, last_audit_email_status, updated_at
 		 )
-		 VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
 		   arena_name = excluded.arena_name,
 		   arena_address = excluded.arena_address,
@@ -2303,6 +2358,8 @@ func (s *SQLiteStore) UpdateSettings(ctx context.Context, st models.ArenaSetting
 		   walkin_pool_price_cents = excluded.walkin_pool_price_cents,
 		   walkin_kids_price_cents = excluded.walkin_kids_price_cents,
 		   walkin_both_price_cents = excluded.walkin_both_price_cents,
+		   party_both_price_cents = excluded.party_both_price_cents,
+		   party_packages_json = excluded.party_packages_json,
 		   customer_email_enabled = excluded.customer_email_enabled,
 		   audit_email_enabled = excluded.audit_email_enabled,
 		   audit_email_to = excluded.audit_email_to,
@@ -2315,6 +2372,7 @@ func (s *SQLiteStore) UpdateSettings(ctx context.Context, st models.ArenaSetting
 		   updated_at = excluded.updated_at`,
 		st.ArenaName, st.ArenaAddress, st.ArenaPhone, st.ArenaEmail, st.CurrencyCode, st.CurrencySymbol,
 		st.WalkInPoolPriceCents, st.WalkInKidsPriceCents, st.WalkInBothPriceCents,
+		st.PartyBothPriceCents, string(partyPkgsBytes),
 		boolToInt(st.CustomerEmailEnabled), boolToInt(st.AuditEmailEnabled), st.AuditEmailTo, st.AuditEmailFrequency,
 		st.SMTPHost, st.SMTPPort, st.SMTPUsername, st.SMTPPassword, st.SMTPFrom,
 		st.LastAuditExportAt, st.LastAuditEmailSentAt, st.LastAuditEmailStatus, st.UpdatedAt,
@@ -2526,6 +2584,13 @@ func (s *SQLiteStore) RecordAuditEmailStatus(ctx context.Context, sentAt, status
 // --- Walk-In Non-Registered Entries & Billing ---
 
 func (s *SQLiteStore) CreateWalkIn(ctx context.Context, w models.WalkInEntry) (*models.WalkInEntry, error) {
+	todayStr := time.Now().In(time.Local).Format("2006-01-02")
+	if blocking, err := s.IsWalkInBlockedOnDate(ctx, todayStr); err != nil {
+		return nil, err
+	} else if blocking != nil {
+		return nil, fmt.Errorf("walk-ins are not allowed today (%s): club booked for birthday party %s (%s, %s-%s)",
+			todayStr, blocking.BookingNumber, blocking.HostName, blocking.StartTime, blocking.EndTime)
+	}
 	w.GuardianName = strings.TrimSpace(w.GuardianName)
 	w.GuardianPhone = strings.TrimSpace(w.GuardianPhone)
 	if w.GuardianName == "" || w.GuardianPhone == "" {
@@ -3058,6 +3123,440 @@ func (s *SQLiteStore) ListFoodOrders(ctx context.Context, limit int) ([]models.F
 	return out, rows.Err()
 }
 
+// --- Birthday Party Club Bookings & Combination Pricing ---
+
+func partyDateBounds() (today time.Time, minDateStr string, maxExclusive time.Time, maxAllowedDateStr string) {
+	now := time.Now().In(time.Local)
+	today = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	maxExclusive = today.AddDate(0, 1, 0)
+	return today, today.Format("2006-01-02"), maxExclusive, maxExclusive.AddDate(0, 0, -1).Format("2006-01-02")
+}
+
+func validatePartyWindow(dateStr, startTime, endTime string) error {
+	dateStr = strings.TrimSpace(dateStr)
+	if dateStr == "" {
+		return errors.New("party date is required (YYYY-MM-DD)")
+	}
+	partyDate, err := time.ParseInLocation("2006-01-02", dateStr, time.Local)
+	if err != nil {
+		return errors.New("invalid party date format (expected YYYY-MM-DD)")
+	}
+	today, _, maxExclusive, _ := partyDateBounds()
+	if partyDate.Before(today) {
+		return errors.New("cannot book a birthday party for a past date")
+	}
+	if !partyDate.Before(maxExclusive) {
+		return fmt.Errorf("birthday booking must be less than 1 month ahead (latest allowed: %s)", maxExclusive.AddDate(0, 0, -1).Format("2006-01-02"))
+	}
+	st, err := time.Parse("15:04", strings.TrimSpace(startTime))
+	if err != nil {
+		return errors.New("invalid start time (expected HH:MM)")
+	}
+	et, err := time.Parse("15:04", strings.TrimSpace(endTime))
+	if err != nil {
+		return errors.New("invalid end time (expected HH:MM)")
+	}
+	if !st.Before(et) {
+		return errors.New("party end time must be after start time")
+	}
+	return nil
+}
+
+func resolveZoneIDsForBooking(zones []models.Zone, zoneAccess string) (normalizedAccess string, selectedIDs []string, err error) {
+	raw := strings.TrimSpace(zoneAccess)
+	if raw == "" {
+		return "", nil, errors.New("select at least one open facility for the birthday booking")
+	}
+	zoneMap := make(map[string]models.Zone, len(zones))
+	openZones := make([]models.Zone, 0, len(zones))
+	for _, z := range zones {
+		zoneMap[z.ID] = z
+		if z.Status == "open" {
+			openZones = append(openZones, z)
+		}
+	}
+	if raw == "both" || raw == "all" {
+		if len(openZones) == 0 {
+			return "", nil, errors.New("no open facilities available for birthday booking")
+		}
+		for _, z := range openZones {
+			selectedIDs = append(selectedIDs, z.ID)
+		}
+		sort.Strings(selectedIDs)
+		return raw, selectedIDs, nil
+	}
+	seen := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		id := strings.TrimSpace(part)
+		if id == "" || seen[id] {
+			continue
+		}
+		z, ok := zoneMap[id]
+		if !ok {
+			return "", nil, fmt.Errorf("unknown facility %q", id)
+		}
+		if z.Status != "open" {
+			return "", nil, fmt.Errorf("%s is currently %s", z.Name, z.Status)
+		}
+		seen[id] = true
+		selectedIDs = append(selectedIDs, id)
+	}
+	if len(selectedIDs) == 0 {
+		return "", nil, errors.New("select at least one open facility for the birthday booking")
+	}
+	sort.Strings(selectedIDs)
+	return strings.Join(selectedIDs, ","), selectedIDs, nil
+}
+
+func resolvePartyBasePrice(zones []models.Zone, settings *models.ArenaSettings, selectedIDs []string) (int, string) {
+	zoneMap := make(map[string]models.Zone, len(zones))
+	openCount := 0
+	for _, z := range zones {
+		zoneMap[z.ID] = z
+		if z.Status == "open" {
+			openCount++
+		}
+	}
+	selKey := strings.Join(selectedIDs, ",")
+	if settings != nil {
+		for _, pkg := range settings.PartyPackages {
+			if pkg.PriceCents <= 0 || len(pkg.ZoneIDs) == 0 {
+				continue
+			}
+			sorted := append([]string(nil), pkg.ZoneIDs...)
+			sort.Strings(sorted)
+			if strings.Join(sorted, ",") == selKey {
+				label := strings.TrimSpace(pkg.Name)
+				if label == "" {
+					label = "Custom Facility Combo Package"
+				}
+				return pkg.PriceCents, label
+			}
+		}
+	}
+	if len(selectedIDs) == 1 {
+		z := zoneMap[selectedIDs[0]]
+		price := z.PartyPriceCents
+		if price <= 0 {
+			price = 499900
+		}
+		return price, z.Name + " Birthday Rate"
+	}
+	if settings != nil && openCount >= 2 && len(selectedIDs) == openCount && settings.PartyBothPriceCents > 0 {
+		return settings.PartyBothPriceCents, "All-Facilities Birthday Combo"
+	}
+	total := 0
+	for _, id := range selectedIDs {
+		p := zoneMap[id].PartyPriceCents
+		if p <= 0 {
+			p = 499900
+		}
+		total += p
+	}
+	return total, "Combined Facilities Birthday Rate"
+}
+
+func scanPartyBooking(scanner walkInRowScanner) (models.PartyBooking, error) {
+	var b models.PartyBooking
+	var foodJSON string
+	err := scanner.Scan(&b.ID, &b.BookingNumber, &b.HostName, &b.HostPhone, &b.HostEmail, &b.BirthdayKidName, &b.BirthdayKidAge,
+		&b.PartyDate, &b.StartTime, &b.EndTime, &b.ZoneAccess, &b.GuestsCount, &b.BasePriceCents, &b.DiscountPercent, &b.DiscountCents,
+		&foodJSON, &b.FoodTotalCents, &b.TotalCents, &b.CashTenderedCents, &b.CashChangeCents, &b.Currency, &b.PaymentMethod,
+		&b.Status, &b.Notes, &b.CreatedBy, &b.CreatedAt, &b.UpdatedAt)
+	if err != nil {
+		return b, err
+	}
+	_ = json.Unmarshal([]byte(foodJSON), &b.FoodItems)
+	if b.FoodItems == nil {
+		b.FoodItems = []models.WalkInFoodItem{}
+	}
+	return b, nil
+}
+
+func (s *SQLiteStore) ListPartyBookings(ctx context.Context, dateStr, status string, limit int) ([]models.PartyBooking, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	q := `SELECT id, booking_number, host_name, host_phone, host_email, birthday_kid_name, birthday_kid_age,
+	             party_date, start_time, end_time, zone_access, guests_count, base_price_cents, discount_percent, discount_cents,
+	             food_items_json, food_total_cents, total_cents, cash_tendered_cents, cash_change_cents, currency, payment_method,
+	             status, notes, created_by, created_at, updated_at
+	      FROM party_bookings WHERE 1=1`
+	var args []interface{}
+	if strings.TrimSpace(dateStr) != "" {
+		q += ` AND party_date = ?`
+		args = append(args, strings.TrimSpace(dateStr))
+	}
+	if strings.TrimSpace(status) != "" {
+		q += ` AND status = ?`
+		args = append(args, strings.TrimSpace(status))
+	}
+	q += ` ORDER BY party_date ASC, start_time ASC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.PartyBooking{}
+	for rows.Next() {
+		b, err := scanPartyBooking(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) IsWalkInBlockedOnDate(ctx context.Context, dateStr string) (*models.PartyBooking, error) {
+	list, err := s.ListPartyBookings(ctx, dateStr, "confirmed", 1)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	return &list[0], nil
+}
+
+func (s *SQLiteStore) CheckPartyAvailability(ctx context.Context, dateStr, startTime, endTime, zoneAccess string) (*models.PartyAvailabilityResponse, error) {
+	_, minDateStr, _, maxDateStr := partyDateBounds()
+	if strings.TrimSpace(startTime) == "" {
+		startTime = "14:00"
+	}
+	if strings.TrimSpace(endTime) == "" {
+		endTime = "17:00"
+	}
+	if strings.TrimSpace(zoneAccess) == "" {
+		zoneAccess = "both"
+	}
+	resp := &models.PartyAvailabilityResponse{
+		Date:             strings.TrimSpace(dateStr),
+		StartTime:        strings.TrimSpace(startTime),
+		EndTime:          strings.TrimSpace(endTime),
+		ZoneAccess:       strings.TrimSpace(zoneAccess),
+		MinDate:          minDateStr,
+		MaxDate:          maxDateStr,
+		ExistingBookings: []models.PartyBooking{},
+	}
+
+	if blocker, err := s.IsWalkInBlockedOnDate(ctx, minDateStr); err == nil && blocker != nil {
+		resp.WalkInBlockedToday = true
+	}
+
+	if strings.TrimSpace(dateStr) == "" {
+		resp.Available = false
+		resp.Reason = "Select a party date within the next month"
+		return resp, nil
+	}
+	existing, err := s.ListPartyBookings(ctx, dateStr, "confirmed", 20)
+	if err != nil {
+		return nil, err
+	}
+	resp.ExistingBookings = existing
+
+	if err := validatePartyWindow(dateStr, startTime, endTime); err != nil {
+		resp.Available = false
+		resp.Reason = err.Error()
+		return resp, nil
+	}
+
+	zones, err := s.ListZones(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	normAccess, selectedIDs, err := resolveZoneIDsForBooking(zones, zoneAccess)
+	if err != nil {
+		resp.Available = false
+		resp.Reason = err.Error()
+		return resp, nil
+	}
+	resp.ZoneAccess = normAccess
+	resp.BasePriceCents, resp.PriceSource = resolvePartyBasePrice(zones, settings, selectedIDs)
+
+	reqSet := make(map[string]bool, len(selectedIDs))
+	for _, id := range selectedIDs {
+		reqSet[id] = true
+	}
+	for _, ex := range existing {
+		if ex.StartTime < resp.EndTime && resp.StartTime < ex.EndTime {
+			_, exIDs, err := resolveZoneIDsForBooking(zones, ex.ZoneAccess)
+			if err != nil {
+				resp.Available = false
+				resp.Reason = fmt.Sprintf("Time slot overlaps with booking %s (%s–%s)", ex.BookingNumber, ex.StartTime, ex.EndTime)
+				return resp, nil
+			}
+			for _, eid := range exIDs {
+				if reqSet[eid] {
+					resp.Available = false
+					resp.Reason = fmt.Sprintf("Selected facility already booked by %s (%s, %s–%s)", ex.HostName, ex.BookingNumber, ex.StartTime, ex.EndTime)
+					return resp, nil
+				}
+			}
+		}
+	}
+
+	resp.Available = true
+	return resp, nil
+}
+
+func (s *SQLiteStore) CreatePartyBooking(ctx context.Context, b models.PartyBooking) (*models.PartyBooking, error) {
+	b.HostName = strings.TrimSpace(b.HostName)
+	b.HostPhone = strings.TrimSpace(b.HostPhone)
+	b.HostEmail = strings.TrimSpace(b.HostEmail)
+	b.BirthdayKidName = strings.TrimSpace(b.BirthdayKidName)
+	b.PartyDate = strings.TrimSpace(b.PartyDate)
+	b.StartTime = strings.TrimSpace(b.StartTime)
+	b.EndTime = strings.TrimSpace(b.EndTime)
+	b.Notes = strings.TrimSpace(b.Notes)
+	if b.HostName == "" || b.HostPhone == "" {
+		return nil, errors.New("host name and phone are required")
+	}
+	if b.GuestsCount <= 0 {
+		b.GuestsCount = 15
+	}
+
+	avail, err := s.CheckPartyAvailability(ctx, b.PartyDate, b.StartTime, b.EndTime, b.ZoneAccess)
+	if err != nil {
+		return nil, err
+	}
+	if !avail.Available {
+		return nil, errors.New(avail.Reason)
+	}
+	b.ZoneAccess = avail.ZoneAccess
+
+	settings, err := s.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if b.BasePriceCents <= 0 {
+		b.BasePriceCents = avail.BasePriceCents
+	}
+	if b.DiscountPercent < 0 {
+		b.DiscountPercent = 0
+	} else if b.DiscountPercent > 100 {
+		b.DiscountPercent = 100
+	}
+	if b.DiscountPercent > 0 {
+		b.DiscountCents = int(math.Round(float64(b.BasePriceCents) * b.DiscountPercent / 100.0))
+	} else if b.DiscountCents < 0 {
+		b.DiscountCents = 0
+	}
+	partyNet := b.BasePriceCents - b.DiscountCents
+	if partyNet < 0 {
+		partyNet = 0
+	}
+
+	foodItems, foodTotal, err := s.resolveFoodItems(ctx, b.FoodItems)
+	if err != nil {
+		return nil, err
+	}
+	b.FoodItems = foodItems
+	b.FoodTotalCents = foodTotal
+	b.TotalCents = partyNet + foodTotal
+	if strings.TrimSpace(settings.CurrencyCode) != "" {
+		b.Currency = settings.CurrencyCode
+	} else {
+		b.Currency = "INR"
+	}
+	if strings.TrimSpace(b.PaymentMethod) == "" {
+		b.PaymentMethod = "upi"
+	}
+	tend, chg, err := resolveCashTenderedAndChange(b.PaymentMethod, b.TotalCents, b.CashTenderedCents)
+	if err != nil {
+		return nil, err
+	}
+	b.CashTenderedCents = tend
+	b.CashChangeCents = chg
+	b.Status = "confirmed"
+	if b.ID == "" {
+		b.ID = auth.NewID("pty")
+	}
+	if b.BookingNumber == "" {
+		short := strings.ToUpper(strings.TrimPrefix(b.ID, "pty_"))
+		if len(short) > 6 {
+			short = short[:6]
+		}
+		b.BookingNumber = fmt.Sprintf("PTY-%s-%s", strings.ReplaceAll(b.PartyDate, "-", ""), short)
+	}
+	now := nowISO()
+	b.CreatedAt = now
+	b.UpdatedAt = now
+	foodJSON, err := json.Marshal(b.FoodItems)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO party_bookings (id, booking_number, host_name, host_phone, host_email, birthday_kid_name, birthday_kid_age, party_date, start_time, end_time, zone_access, guests_count, base_price_cents, discount_percent, discount_cents, food_items_json, food_total_cents, total_cents, cash_tendered_cents, cash_change_cents, currency, payment_method, status, notes, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?)`,
+		b.ID, b.BookingNumber, b.HostName, b.HostPhone, b.HostEmail, b.BirthdayKidName, b.BirthdayKidAge,
+		b.PartyDate, b.StartTime, b.EndTime, b.ZoneAccess, b.GuestsCount, b.BasePriceCents, b.DiscountPercent, b.DiscountCents,
+		string(foodJSON), b.FoodTotalCents, b.TotalCents, b.CashTenderedCents, b.CashChangeCents, b.Currency, b.PaymentMethod,
+		b.Notes, b.CreatedBy, b.CreatedAt, b.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+
+	noteText := fmt.Sprintf("Birthday Party (%s %s-%s, %d guests)", b.PartyDate, b.StartTime, b.EndTime, b.GuestsCount)
+	if len(b.FoodItems) > 0 {
+		noteText += " + Food: " + formatFoodOrderSummary(b.FoodItems)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO financial_transactions (id, bill_number, source, reference_id, customer_name, customer_phone, customer_email, zone_access, kids_count, amount_cents, cash_tendered_cents, cash_change_cents, currency, payment_method, notes, created_by, created_at)
+		 VALUES (?, ?, 'party_booking', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		auth.NewID("fin"), b.BookingNumber, b.ID, b.HostName, b.HostPhone, b.HostEmail,
+		b.ZoneAccess, b.GuestsCount, b.TotalCents, b.CashTenderedCents, b.CashChangeCents, b.Currency, b.PaymentMethod, noteText, b.CreatedBy, b.CreatedAt,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+func (s *SQLiteStore) UpdatePartyBookingStatus(ctx context.Context, id, status string) (*models.PartyBooking, error) {
+	status = strings.ToLower(strings.TrimSpace(status))
+	switch status {
+	case "confirmed", "completed", "cancelled":
+	default:
+		return nil, errors.New("status must be confirmed, completed, or cancelled")
+	}
+	now := nowISO()
+	res, err := s.db.ExecContext(ctx, `UPDATE party_bookings SET status=?, updated_at=? WHERE id=?`, status, now, id)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, sql.ErrNoRows
+	}
+	row := s.db.QueryRowContext(ctx,
+		`SELECT id, booking_number, host_name, host_phone, host_email, birthday_kid_name, birthday_kid_age,
+		        party_date, start_time, end_time, zone_access, guests_count, base_price_cents, discount_percent, discount_cents,
+		        food_items_json, food_total_cents, total_cents, cash_tendered_cents, cash_change_cents, currency, payment_method,
+		        status, notes, created_by, created_at, updated_at
+		 FROM party_bookings WHERE id=?`, id)
+	b, err := scanPartyBooking(row)
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
 // --- Employee Salaries & Facility Expenses ---
 
 func (s *SQLiteStore) CreateExpense(ctx context.Context, e models.Expense) (*models.Expense, error) {
@@ -3274,6 +3773,9 @@ func (s *SQLiteStore) GetFinanceReport(ctx context.Context, period string) (*mod
 		} else if ft.Source == "food_order" {
 			b.FoodBills++
 			b.FoodCents += ft.AmountCents
+		} else if ft.Source == "party_booking" {
+			b.PartyBills++
+			b.PartyCents += ft.AmountCents
 		} else {
 			b.MembershipBills++
 			b.MembershipCents += ft.AmountCents

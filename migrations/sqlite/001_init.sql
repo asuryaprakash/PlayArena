@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS zones (
     description TEXT NOT NULL DEFAULT '',
     max_capacity INTEGER NOT NULL DEFAULT 50,
     walkin_price_cents INTEGER NOT NULL DEFAULT 29900,
+    party_price_cents INTEGER NOT NULL DEFAULT 499900,
     min_age INTEGER NOT NULL DEFAULT 0,
     max_age INTEGER NOT NULL DEFAULT 99,
     status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'maintenance', 'closed')),
@@ -159,6 +160,8 @@ CREATE TABLE IF NOT EXISTS arena_settings (
     walkin_pool_price_cents INTEGER NOT NULL DEFAULT 29900,
     walkin_kids_price_cents INTEGER NOT NULL DEFAULT 24900,
     walkin_both_price_cents INTEGER NOT NULL DEFAULT 44900,
+    party_both_price_cents INTEGER NOT NULL DEFAULT 899900,
+    party_packages_json TEXT NOT NULL DEFAULT '[]',
     customer_email_enabled INTEGER NOT NULL DEFAULT 1,
     audit_email_enabled INTEGER NOT NULL DEFAULT 0,
     audit_email_to TEXT NOT NULL DEFAULT '',
@@ -208,7 +211,7 @@ CREATE INDEX IF NOT EXISTS idx_walkin_status ON walkin_entries(status, checked_i
 CREATE TABLE IF NOT EXISTS financial_transactions (
     id TEXT PRIMARY KEY,
     bill_number TEXT NOT NULL,
-    source TEXT NOT NULL CHECK(source IN ('walkin', 'membership', 'membership_renewal', 'food_order')),
+    source TEXT NOT NULL CHECK(source IN ('walkin', 'membership', 'membership_renewal', 'food_order', 'party_booking')),
     reference_id TEXT NOT NULL DEFAULT '',
     customer_name TEXT NOT NULL,
     customer_phone TEXT NOT NULL DEFAULT '',
@@ -314,3 +317,35 @@ CREATE TABLE IF NOT EXISTS food_orders (
 );
 
 CREATE INDEX IF NOT EXISTS idx_food_orders_created ON food_orders(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS party_bookings (
+    id TEXT PRIMARY KEY,
+    booking_number TEXT NOT NULL UNIQUE,
+    host_name TEXT NOT NULL,
+    host_phone TEXT NOT NULL,
+    host_email TEXT NOT NULL DEFAULT '',
+    birthday_kid_name TEXT NOT NULL DEFAULT '',
+    birthday_kid_age INTEGER NOT NULL DEFAULT 0,
+    party_date TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    zone_access TEXT NOT NULL,
+    guests_count INTEGER NOT NULL DEFAULT 15,
+    base_price_cents INTEGER NOT NULL DEFAULT 0,
+    discount_percent REAL NOT NULL DEFAULT 0,
+    discount_cents INTEGER NOT NULL DEFAULT 0,
+    food_items_json TEXT NOT NULL DEFAULT '[]',
+    food_total_cents INTEGER NOT NULL DEFAULT 0,
+    total_cents INTEGER NOT NULL DEFAULT 0,
+    cash_tendered_cents INTEGER NOT NULL DEFAULT 0,
+    cash_change_cents INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'INR',
+    payment_method TEXT NOT NULL DEFAULT 'upi',
+    status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'completed', 'cancelled')),
+    notes TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_party_date_status ON party_bookings(party_date, status);

@@ -28,6 +28,9 @@ const state = {
   wiFoodCat: '',
   wiFoodCart: {},
   cafeCart: {},
+  partyFoodCart: {},
+  partyAvailCache: null,
+  partyBookingsCache: [],
   financeCache: null,
   financePeriod: 'daily',
   docs: { cust_photo: '', cust_aadhaar: '', emp_photo: '', emp_aadhaar: '' },
@@ -112,20 +115,24 @@ function syncFacilitySelects(zones) {
   fillSelect('mlog-zone', list, false, 'No facilities');
   fillSelect('mtask-zone', list, false, 'No facilities');
 
-  const planBox = document.getElementById('plan-zones-box');
-  if (planBox) {
-    const prevChecked = new Set(Array.from(planBox.querySelectorAll('.plan-zone-cb:checked')).map(cb => cb.value));
+  const renderFacilityCheckboxes = (containerId, cbClass, onChangeAttr, emptyMsg) => {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const prevChecked = new Set(Array.from(box.querySelectorAll(`.${cbClass}:checked`)).map(cb => cb.value));
     const available = openList;
-    planBox.innerHTML = available.length ? available.map((z, idx) => {
+    box.innerHTML = available.length ? available.map((z, idx) => {
       const checked = prevChecked.size ? prevChecked.has(z.id) : idx === 0;
       return `
         <label style="display:inline-flex; align-items:center; gap:6px; margin:0; font-size:12px; font-weight:600; cursor:pointer; background:#fff; border:1px solid var(--border); border-radius:6px; padding:5px 9px;">
-          <input type="checkbox" class="plan-zone-cb" value="${esc(z.id)}" ${checked ? 'checked' : ''} style="width:auto;" />
+          <input type="checkbox" class="${cbClass}" value="${esc(z.id)}" ${checked ? 'checked' : ''} ${onChangeAttr ? `onchange="${onChangeAttr}"` : ''} style="width:auto;" />
           <span>${esc(z.name)}</span>
         </label>
       `;
-    }).join('') : '<span style="font-size:12px; color:var(--muted);">No open facilities available to link.</span>';
-  }
+    }).join('') : `<span style="font-size:12px; color:var(--muted);">${esc(emptyMsg)}</span>`;
+  };
+  renderFacilityCheckboxes('plan-zones-box', 'plan-zone-cb', '', 'No open facilities available to link.');
+  renderFacilityCheckboxes('party-zones-box', 'party-zone-cb', 'checkPartyAvailabilityUI()', 'No open facilities available for parties.');
+  renderFacilityCheckboxes('ppkg-zones-box', 'ppkg-zone-cb', '', 'No open facilities available.');
   if (typeof updateWalkInBillPreview === 'function') updateWalkInBillPreview();
 }
 
@@ -203,11 +210,11 @@ function fillDemo(user, pass) {
 
 const ROLE_ACCESS = {
   admin: {
-    tabs: ['dashboard', 'scanner', 'walkin', 'food', 'customers', 'memberships', 'maintenance', 'finance', 'audit', 'admin'],
+    tabs: ['dashboard', 'scanner', 'walkin', 'parties', 'food', 'customers', 'memberships', 'maintenance', 'finance', 'audit', 'admin'],
     defaultTab: 'dashboard',
   },
   front_desk: {
-    tabs: ['dashboard', 'scanner', 'walkin', 'food', 'customers', 'memberships'],
+    tabs: ['dashboard', 'scanner', 'walkin', 'parties', 'food', 'customers', 'memberships'],
     defaultTab: 'dashboard',
   },
   maintenance: {
@@ -279,6 +286,7 @@ const TAB_TITLES = {
   dashboard: 'Live Operations Dashboard',
   scanner: 'QR Gate Access Scanner',
   walkin: 'Walk-In Guest Entry & Billing',
+  parties: 'Birthday Party Club Bookings',
   food: 'Popcorn, Snacks & Cool Drinks Menu',
   customers: 'Customer & Child Registration',
   memberships: 'Memberships & QR Passes',
@@ -311,6 +319,7 @@ function refreshCurrentTab() {
     case 'dashboard': return loadDashboard();
     case 'scanner': return loadScannerRecent();
     case 'walkin': return loadWalkInsTab();
+    case 'parties': return loadPartiesTab();
     case 'food': return loadFoodTab();
     case 'customers': return loadCustomers();
     case 'memberships': return loadMembershipsTab();
@@ -1269,17 +1278,15 @@ function filterWalkInFoodCat(cat) {
   renderWalkInFoodPicker();
 }
 
-function renderWalkInFoodPicker() {
-  const box = document.getElementById('wi-food-picker');
+function renderMenuPickerGrid(boxId, items, cartMap, adjustFnName, emptyMsg) {
+  const box = document.getElementById(boxId);
   if (!box) return;
-  const cat = state.wiFoodCat || '';
-  const items = (state.foodItemsCache || []).filter(it => it.available && (!cat || it.category === cat));
   if (!items.length) {
-    box.innerHTML = '<div style="font-size:12px; color:var(--muted); grid-column:1/-1;">No items available in this category. Add menu items in Food &amp; Snacks tab.</div>';
+    box.innerHTML = `<div style="font-size:12px; color:var(--muted); grid-column:1/-1;">${esc(emptyMsg)}</div>`;
     return;
   }
   box.innerHTML = items.map(it => {
-    const qty = state.wiFoodCart[it.id] || 0;
+    const qty = cartMap[it.id] || 0;
     const activeBorder = qty > 0 ? 'border-color:var(--primary); background:#eff6ff;' : 'background:#fff;';
     return `
       <div style="border:1px solid var(--border); ${activeBorder} border-radius:8px; padding:7px 9px; display:flex; justify-content:space-between; align-items:center; gap:6px;">
@@ -1288,13 +1295,19 @@ function renderWalkInFoodPicker() {
           <div style="font-size:11px; color:var(--muted);">${esc(foodCatLabel(it.category))} · <strong>${fmtMoney(it.price_cents)}</strong></div>
         </div>
         <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;" onclick="adjustWalkInFoodQty('${esc(it.id)}', -1)">−</button>
+          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;" onclick="${adjustFnName}('${esc(it.id)}', -1)">−</button>
           <span style="min-width:18px; text-align:center; font-size:12px; font-weight:700;">${qty}</span>
-          <button type="button" class="btn btn-primary btn-sm" style="padding:2px 7px;" onclick="adjustWalkInFoodQty('${esc(it.id)}', 1)">+</button>
+          <button type="button" class="btn btn-primary btn-sm" style="padding:2px 7px;" onclick="${adjustFnName}('${esc(it.id)}', 1)">+</button>
         </div>
       </div>
     `;
   }).join('');
+}
+
+function renderWalkInFoodPicker() {
+  const cat = state.wiFoodCat || '';
+  const items = (state.foodItemsCache || []).filter(it => it.available && (!cat || it.category === cat));
+  renderMenuPickerGrid('wi-food-picker', items, state.wiFoodCart, 'adjustWalkInFoodQty', 'No items available in this category. Add menu items in Food & Snacks tab.');
 }
 
 function adjustWalkInFoodQty(itemId, delta) {
@@ -1348,9 +1361,35 @@ function updateWalkInBillPreview() {
   updateCashChangeLabel('wi-payment', 'wi-cash-given', 'wi-cash-change', totalCents);
 }
 
+function localYYYYMMDD(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 async function loadWalkInsTab() {
   try {
-    await Promise.all([loadSettings(), loadZonesAndSyncSelects(), loadFoodItemsForUI(false)]);
+    const todayStr = localYYYYMMDD();
+    const [, , , availToday] = await Promise.all([
+      loadSettings(),
+      loadZonesAndSyncSelects(),
+      loadFoodItemsForUI(false),
+      api('/api/v1/parties/availability?date=' + encodeURIComponent(todayStr)).catch(() => null),
+    ]);
+    const banner = document.getElementById('wi-party-block-banner');
+    const submitBtn = document.getElementById('wi-submit-btn');
+    if (availToday && availToday.walkin_blocked_today && (availToday.existing_bookings || []).length) {
+      const b = availToday.existing_bookings[0];
+      if (banner) {
+        banner.innerHTML = `🚫 <strong>Walk-Ins Disabled Today (${esc(todayStr)}):</strong> Club reserved for Birthday Party <code>${esc(b.booking_number)}</code> (${esc(b.host_name)} · ${esc(facilityLabel(b.zone_access))}, ${esc(b.start_time)}–${esc(b.end_time)}).`;
+        banner.classList.remove('hidden');
+      }
+      if (submitBtn) submitBtn.disabled = true;
+    } else {
+      if (banner) banner.classList.add('hidden');
+      if (submitBtn) submitBtn.disabled = false;
+    }
     initWalkInKidsInputs();
     renderWalkInFoodPicker();
     updateWalkInBillPreview();
@@ -1646,13 +1685,17 @@ function printFinancialBill(txId) {
   const emailEndpoint = tx.reference_id && tx.source !== 'food_order'
     ? (tx.source === 'walkin'
       ? `/api/v1/walkins/${encodeURIComponent(tx.reference_id)}/email`
-      : `/api/v1/memberships/${encodeURIComponent(tx.reference_id)}/email`)
+      : (tx.source === 'party_booking'
+        ? `/api/v1/parties/${encodeURIComponent(tx.reference_id)}/email`
+        : `/api/v1/memberships/${encodeURIComponent(tx.reference_id)}/email`))
     : '';
   renderPrintableReceipt({
     title: `Bill Receipt — ${tx.bill_number}`,
     subtitle: tx.source === 'food_order'
       ? 'Food & Refreshments Receipt'
-      : (tx.source === 'walkin' ? 'Walk-In Entry Receipt' : 'Membership Payment Receipt'),
+      : (tx.source === 'party_booking'
+        ? 'Birthday Party Booking Receipt'
+        : (tx.source === 'walkin' ? 'Walk-In Entry Receipt' : 'Membership Payment Receipt')),
     billNumber: tx.bill_number,
     dateStr: fmtTime(tx.created_at),
     lines,
@@ -1754,11 +1797,12 @@ async function loadFinanceTab(period) {
         <td>${fmtMoney(b.walkin_cents)} <span style="font-size:11px; color:var(--muted);">(${b.walkin_bills})</span></td>
         <td>${fmtMoney(b.membership_cents)} <span style="font-size:11px; color:var(--muted);">(${b.membership_bills})</span></td>
         <td>${fmtMoney(b.food_cents || 0)} <span style="font-size:11px; color:var(--muted);">(${b.food_bills || 0})</span></td>
+        <td>${fmtMoney(b.party_cents || 0)} <span style="font-size:11px; color:var(--muted);">(${b.party_bills || 0})</span></td>
         <td><strong>${fmtMoney(b.total_cents)}</strong></td>
         <td style="color:var(--danger);">${fmtMoney(b.expenses_cents)}</td>
         <td><strong style="color:${b.net_cents >= 0 ? 'var(--ok)' : 'var(--danger)'};">${fmtMoney(b.net_cents)}</strong></td>
       </tr>
-    `).join('') || '<tr><td colspan="7" style="color:var(--muted);">No records yet.</td></tr>';
+    `).join('') || '<tr><td colspan="8" style="color:var(--muted);">No records yet.</td></tr>';
 
     const zones = rep.by_zone || {};
     const pays = rep.by_payment_method || {};
@@ -2116,6 +2160,10 @@ async function loadAdminTab() {
     document.getElementById('set-currency-code').value = settings.currency_code || 'INR';
     document.getElementById('set-currency-symbol').value = settings.currency_symbol || '₹';
     document.getElementById('set-walkin-both').value = ((settings.walkin_both_price_cents || 44900) / 100);
+    if (document.getElementById('set-party-both')) {
+      document.getElementById('set-party-both').value = ((settings.party_both_price_cents || 899900) / 100);
+    }
+    renderAdminPartyPackages();
     const profFacEl = document.getElementById('profile-facilities-rates');
     if (profFacEl) {
       profFacEl.innerHTML = zones.length ? zones.map(z => {
@@ -2196,6 +2244,10 @@ async function loadAdminTab() {
           <div>
             <label>Walk-In Rate (${esc(state.settings.currency_symbol || '₹')})</label>
             <input id="zprice-${esc(z.id)}" type="number" min="0" step="1" value="${((z.walkin_price_cents || 0) / 100)}" />
+          </div>
+          <div>
+            <label>Birthday Party Rate (${esc(state.settings.currency_symbol || '₹')})</label>
+            <input id="zpprice-${esc(z.id)}" type="number" min="0" step="1" value="${((z.party_price_cents || 499900) / 100)}" />
           </div>
         </div>
         <div class="form-row" style="margin-bottom:0;">
@@ -2309,6 +2361,7 @@ async function saveZone(id) {
     const existing = (state.zonesCache || []).find(z => z.id === id) || {};
     const name = document.getElementById('zname-' + id).value.trim() || existing.name || id;
     const walkin_price_cents = Math.round((parseFloat(document.getElementById('zprice-' + id).value) || 0) * 100);
+    const party_price_cents = Math.round((parseFloat(document.getElementById('zpprice-' + id)?.value || '0') || 0) * 100);
     const max_capacity = parseInt(document.getElementById('zcap-' + id).value, 10) || 40;
     const status = document.getElementById('zstat-' + id).value;
     await api('/api/v1/zones/' + encodeURIComponent(id), {
@@ -2317,6 +2370,7 @@ async function saveZone(id) {
         name,
         description: existing.description || '',
         walkin_price_cents,
+        party_price_cents,
         max_capacity,
         status,
       }),
@@ -2649,6 +2703,7 @@ document.getElementById('settings-form').addEventListener('submit', async (e) =>
         walkin_kids_price_cents: kidsRateCents,
         walkin_pool_price_cents: poolRateCents,
         walkin_both_price_cents: Math.round((parseFloat(document.getElementById('set-walkin-both').value) || 0) * 100),
+        party_both_price_cents: Math.round((parseFloat(document.getElementById('set-party-both')?.value || '8999') || 0) * 100),
       }),
     });
     if (zoneUpdates.length) await Promise.all(zoneUpdates);
@@ -2821,6 +2876,314 @@ document.getElementById('global-audit-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const q = document.getElementById('global-audit-input').value.trim();
   auditFor(q);
+});
+
+// --- BIRTHDAY PARTY CLUB BOOKINGS & ADMIN COMBINATION PRICING ---
+function setPartyTimeSlot(startTime, endTime) {
+  const sEl = document.getElementById('pty-start');
+  const eEl = document.getElementById('pty-end');
+  if (sEl) sEl.value = startTime;
+  if (eEl) eEl.value = endTime;
+  checkPartyAvailabilityUI();
+}
+
+function getSelectedPartyZoneAccess() {
+  return Array.from(document.querySelectorAll('#party-zones-box .party-zone-cb:checked'))
+    .map(cb => cb.value)
+    .filter(Boolean)
+    .join(',');
+}
+
+function renderPartyFoodPicker() {
+  const items = (state.foodItemsCache || []).filter(it => it.available);
+  renderMenuPickerGrid('party-food-picker', items, state.partyFoodCart, 'adjustPartyFoodQty', 'No food items available.');
+}
+
+function adjustPartyFoodQty(itemId, delta) {
+  const next = Math.max(0, (state.partyFoodCart[itemId] || 0) + delta);
+  if (next === 0) delete state.partyFoodCart[itemId];
+  else state.partyFoodCart[itemId] = next;
+  renderPartyFoodPicker();
+  updatePartyBillPreview();
+}
+
+function togglePartyCashBox() {
+  const pm = document.getElementById('pty-payment')?.value;
+  document.getElementById('pty-cash-wrap')?.classList.toggle('hidden', pm !== 'cash');
+  updatePartyBillPreview();
+}
+
+async function checkPartyAvailabilityUI() {
+  const dateEl = document.getElementById('pty-date');
+  const startEl = document.getElementById('pty-start');
+  const endEl = document.getElementById('pty-end');
+  const banner = document.getElementById('party-avail-banner');
+  const submitBtn = document.getElementById('pty-submit-btn');
+  const date = dateEl?.value || '';
+  const startTime = startEl?.value || '14:00';
+  const endTime = endEl?.value || '18:00';
+  const zoneAccess = getSelectedPartyZoneAccess();
+
+  try {
+    const res = await api(`/api/v1/parties/availability?date=${encodeURIComponent(date)}&start_time=${encodeURIComponent(startTime)}&end_time=${encodeURIComponent(endTime)}&zone_access=${encodeURIComponent(zoneAccess)}`);
+    state.partyAvailCache = res;
+    if (dateEl && res.min_date) dateEl.min = res.min_date;
+    if (dateEl && res.max_date) dateEl.max = res.max_date;
+
+    const existingHtml = (res.existing_bookings || []).length
+      ? `<div style="margin-top:6px; font-size:11px; color:#475569;"><strong>Existing bookings on ${esc(res.date)}:</strong> ${(res.existing_bookings || []).map(b => `${esc(b.booking_number)} (${esc(b.start_time)}–${esc(b.end_time)}, ${esc(facilityLabel(b.zone_access))})`).join(' · ')}</div>`
+      : '';
+    if (banner) {
+      if (res.available) {
+        banner.style.background = '#f0fdf4';
+        banner.style.borderColor = '#86efac';
+        banner.style.color = '#166534';
+        banner.innerHTML = `✅ <strong>Available!</strong> ${esc(facilityLabel(res.zone_access))} on <strong>${esc(res.date)}</strong> (${esc(res.start_time)}–${esc(res.end_time)}) · ${esc(res.price_source || 'Package Rate')}: <strong>${fmtMoney(res.base_price_cents)}</strong>${existingHtml}`;
+      } else {
+        banner.style.background = '#fef2f2';
+        banner.style.borderColor = '#fca5a5';
+        banner.style.color = '#991b1b';
+        banner.innerHTML = `❌ <strong>Not Available:</strong> ${esc(res.reason || 'Unavailable for selected date/time/facilities')}${existingHtml}`;
+      }
+    }
+    if (submitBtn) submitBtn.disabled = !res.available;
+  } catch (err) {
+    if (banner) {
+      banner.style.background = '#fef2f2';
+      banner.style.borderColor = '#fca5a5';
+      banner.style.color = '#991b1b';
+      banner.textContent = err.message;
+    }
+  }
+  updatePartyBillPreview();
+}
+
+function updatePartyBillPreview() {
+  const avail = state.partyAvailCache;
+  const baseCents = avail && avail.base_price_cents > 0 ? avail.base_price_cents : 0;
+  const discountPct = Math.min(100, Math.max(0, parseFloat(document.getElementById('pty-discount')?.value || '0') || 0));
+  const discCents = Math.round(baseCents * discountPct / 100);
+  const netBase = Math.max(0, baseCents - discCents);
+  const foodSummary = summarizeFoodCart(state.partyFoodCart);
+  const foodBadge = document.getElementById('pty-food-total-badge');
+  if (foodBadge) {
+    foodBadge.textContent = foodSummary.totalQty > 0
+      ? `Food (${foodSummary.totalQty} items): ${fmtMoney(foodSummary.totalCents)}`
+      : `Food: ${fmtMoney(0)}`;
+  }
+  const totalCents = netBase + foodSummary.totalCents;
+  const brEl = document.getElementById('pty-bill-breakdown');
+  const totEl = document.getElementById('pty-bill-total');
+  if (brEl) {
+    let txt = baseCents > 0
+      ? `Package (${avail?.price_source || 'Selected'}): ${fmtMoney(baseCents)}${discountPct > 0 ? ` − ${discountPct}% (${fmtMoney(discCents)})` : ''}`
+      : 'Select date & open facilities to calculate party total';
+    if (foodSummary.totalQty > 0) txt += ` + Food (${fmtMoney(foodSummary.totalCents)})`;
+    brEl.textContent = txt;
+  }
+  if (totEl) totEl.textContent = fmtMoney(totalCents);
+  updateCashChangeLabel('pty-payment', 'pty-cash-given', 'pty-cash-change', totalCents);
+}
+
+async function loadPartiesTab() {
+  try {
+    await Promise.all([loadSettings(), loadZonesAndSyncSelects(), loadFoodItemsForUI(false)]);
+    const dateEl = document.getElementById('pty-date');
+    if (dateEl && !dateEl.value) {
+      dateEl.value = localYYYYMMDD();
+    }
+    renderPartyFoodPicker();
+    togglePartyCashBox();
+    await checkPartyAvailabilityUI();
+
+    const status = document.getElementById('party-filter-status')?.value || '';
+    const list = await api('/api/v1/parties?limit=100' + (status ? '&status=' + encodeURIComponent(status) : ''));
+    state.partyBookingsCache = list || [];
+    document.getElementById('party-bookings-body').innerHTML = (state.partyBookingsCache || []).map(b => {
+      const badgeCls = b.status === 'confirmed' ? 'badge-ok' : (b.status === 'cancelled' ? 'badge-danger' : 'badge-muted');
+      return `
+        <tr>
+          <td>
+            <strong><code>${esc(b.booking_number)}</code></strong>
+            <div style="font-size:11px; color:var(--muted);">${esc(b.party_date)} · ${esc(b.start_time)}–${esc(b.end_time)}</div>
+          </td>
+          <td>
+            <strong>${esc(b.host_name)}</strong> (${esc(b.host_phone)})
+            <div style="font-size:11px; color:var(--muted);">🎂 ${esc(b.birthday_kid_name || 'Party')}${b.birthday_kid_age ? ` (${b.birthday_kid_age}y)` : ''} · ${b.guests_count} guests</div>
+          </td>
+          <td><span class="badge badge-info">${esc(facilityLabel(b.zone_access))}</span></td>
+          <td><strong>${fmtMoney(b.total_cents)}</strong><div style="font-size:11px; color:var(--muted);">${esc(b.payment_method.toUpperCase())}</div></td>
+          <td><span class="badge ${badgeCls}">${esc(b.status)}</span></td>
+          <td style="white-space:nowrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="printPartyBill('${esc(b.id)}')">🧾 Bill</button>
+            ${b.status === 'confirmed' ? `
+              <button type="button" class="btn btn-success btn-sm" onclick="updatePartyStatus('${esc(b.id)}','completed')">Done</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="updatePartyStatus('${esc(b.id)}','cancelled')">Cancel</button>
+            ` : ''}
+          </td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="6" style="color:var(--muted);">No birthday party bookings yet.</td></tr>';
+  } catch (err) { showToast(err.message); }
+}
+
+async function updatePartyStatus(id, status) {
+  if (status === 'cancelled' && !confirm('Cancel this birthday party booking? Walk-ins on that date will be allowed again.')) return;
+  try {
+    await api(`/api/v1/parties/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    showToast(`Birthday booking marked ${status}`);
+    loadPartiesTab();
+  } catch (err) { showToast(err.message); }
+}
+
+function showPartyReceiptModal(b) {
+  const foodItems = b.food_items || [];
+  const foodLine = foodItems.length
+    ? `<strong>Add-On Food (${fmtMoney(b.food_total_cents)}):</strong> ${foodItems.map(fi => `${fi.qty}× ${esc(fi.name)}`).join(', ')}`
+    : '';
+  const lines = [
+    `<strong>Host:</strong> ${esc(b.host_name)} (${esc(b.host_phone)})`,
+    b.birthday_kid_name ? `<strong>Birthday Star:</strong> ${esc(b.birthday_kid_name)}${b.birthday_kid_age ? ` (Age ${b.birthday_kid_age})` : ''}` : '',
+    `<strong>Date &amp; Time:</strong> ${esc(b.party_date)} (${esc(b.start_time)}–${esc(b.end_time)})`,
+    `<strong>Facilities Reserved:</strong> ${esc(facilityLabel(b.zone_access))} · ${b.guests_count} guests`,
+    `<strong>Club Package Rate:</strong> ${fmtMoney(b.base_price_cents)}`,
+    b.discount_cents > 0 ? `<span style="color:#059669;"><strong>Discount (${b.discount_percent}%):</strong> −${fmtMoney(b.discount_cents)}</span>` : '',
+    foodLine,
+    `<strong>Mode of Payment:</strong> ${esc(formatPaymentMode(b.payment_method))}`,
+    (b.payment_method === 'cash' || b.cash_tendered_cents > 0)
+      ? `<strong>Cash Given:</strong> ${fmtMoney(b.cash_tendered_cents > 0 ? b.cash_tendered_cents : b.total_cents)} · <strong>Change Returned:</strong> ${fmtMoney(b.cash_change_cents || 0)}`
+      : '',
+    b.notes ? `<strong>Notes:</strong> ${esc(b.notes)}` : '',
+  ].filter(Boolean);
+  renderPrintableReceipt({
+    title: `Birthday Party Booking — ${b.booking_number}`,
+    subtitle: 'Private Club Birthday Party Receipt',
+    billNumber: b.booking_number,
+    dateStr: `${b.party_date} (${b.start_time}–${b.end_time})`,
+    lines,
+    totalLabel: 'TOTAL PAID',
+    totalCents: b.total_cents,
+    emailEndpoint: `/api/v1/parties/${encodeURIComponent(b.id)}/email`,
+    defaultEmail: b.host_email || '',
+    emailStatus: b.email_status || '',
+  });
+}
+
+function printPartyBill(id) {
+  const b = (state.partyBookingsCache || []).find(item => item.id === id);
+  if (b) showPartyReceiptModal(b);
+}
+
+function renderAdminPartyPackages() {
+  const listEl = document.getElementById('admin-party-packages-list');
+  if (!listEl) return;
+  const pkgs = state.settings?.party_packages || [];
+  listEl.innerHTML = pkgs.length ? pkgs.map(pkg => `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:12px;">
+      <div>
+        <strong>${esc(pkg.name)}</strong> — <span style="color:var(--muted);">${esc(facilityLabel((pkg.zone_ids || []).join(',')))}</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <strong>${fmtMoney(pkg.price_cents)}</strong>
+        <button type="button" class="btn btn-danger btn-sm" style="padding:2px 7px;" onclick="deletePartyPackage('${esc(pkg.id)}')">✕</button>
+      </div>
+    </div>
+  `).join('') : '<div style="font-size:12px; color:var(--muted);">No custom combination overrides added yet (individual rates + All-Facilities Combo rate apply).</div>';
+}
+
+async function deletePartyPackage(pkgId) {
+  const nextPkgs = (state.settings?.party_packages || []).filter(p => p.id !== pkgId);
+  try {
+    const updated = await api('/api/v1/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ ...state.settings, party_packages: nextPkgs }),
+    });
+    state.settings = updated;
+    renderAdminPartyPackages();
+    showToast('Combination pricing rule removed');
+  } catch (err) { showToast(err.message); }
+}
+
+document.getElementById('party-pkg-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const zoneIds = Array.from(document.querySelectorAll('#ppkg-zones-box .ppkg-zone-cb:checked')).map(cb => cb.value).filter(Boolean);
+  if (!zoneIds.length) {
+    showToast('Select at least one facility for the combination price');
+    return;
+  }
+  const priceCents = Math.round((parseFloat(document.getElementById('ppkg-price').value) || 0) * 100);
+  if (priceCents <= 0) {
+    showToast('Enter a valid party price');
+    return;
+  }
+  const pkg = {
+    name: document.getElementById('ppkg-name').value.trim(),
+    zone_ids: zoneIds,
+    price_cents: priceCents,
+  };
+  const sortedKey = [...zoneIds].sort().join(',');
+  const existingPkgs = (state.settings?.party_packages || []).filter(p => [...(p.zone_ids || [])].sort().join(',') !== sortedKey);
+  existingPkgs.push(pkg);
+  try {
+    const updated = await api('/api/v1/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ ...state.settings, party_packages: existingPkgs }),
+    });
+    state.settings = updated;
+    e.target.reset();
+    renderAdminPartyPackages();
+    showToast(`Saved party combo price: ${pkg.name} (${fmtMoney(pkg.price_cents)})`);
+  } catch (err) { showToast(err.message); }
+});
+
+document.getElementById('party-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const zoneAccess = getSelectedPartyZoneAccess();
+  if (!zoneAccess) {
+    showToast('Select at least one open facility for the birthday booking');
+    return;
+  }
+  const foodSummary = summarizeFoodCart(state.partyFoodCart);
+  const pm = document.getElementById('pty-payment').value;
+  let cashTenderedCents = 0;
+  if (pm === 'cash') {
+    const rawGiven = document.getElementById('pty-cash-given')?.value || '';
+    if (rawGiven !== '') cashTenderedCents = Math.round((parseFloat(rawGiven) || 0) * 100);
+  }
+  try {
+    const created = await api('/api/v1/parties', {
+      method: 'POST',
+      body: JSON.stringify({
+        host_name: document.getElementById('pty-host-name').value.trim(),
+        host_phone: document.getElementById('pty-host-phone').value.trim(),
+        host_email: document.getElementById('pty-host-email')?.value.trim() || '',
+        birthday_kid_name: document.getElementById('pty-kid-name').value.trim(),
+        birthday_kid_age: parseInt(document.getElementById('pty-kid-age').value, 10) || 0,
+        guests_count: parseInt(document.getElementById('pty-guests').value, 10) || 15,
+        party_date: document.getElementById('pty-date').value,
+        start_time: document.getElementById('pty-start').value,
+        end_time: document.getElementById('pty-end').value,
+        zone_access: zoneAccess,
+        discount_percent: Math.min(100, Math.max(0, parseFloat(document.getElementById('pty-discount').value || '0') || 0)),
+        food_items: foodSummary.items,
+        payment_method: pm,
+        cash_tendered_cents: cashTenderedCents,
+        notes: document.getElementById('pty-notes').value.trim(),
+      }),
+    });
+    e.target.reset();
+    state.partyFoodCart = {};
+    document.getElementById('pty-start').value = '14:00';
+    document.getElementById('pty-end').value = '18:00';
+    document.getElementById('pty-guests').value = '20';
+    const mailNote = created.email_status ? ` · Email: ${created.email_status}` : '';
+    showToast(`Birthday Party ${created.booking_number} booked for ${created.party_date}!${mailNote}`);
+    await loadPartiesTab();
+    showPartyReceiptModal(created);
+  } catch (err) { showToast(err.message); }
 });
 
 if (state.token && state.employee) {

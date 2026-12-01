@@ -72,6 +72,11 @@ type Store interface {
 	DeleteFoodItem(ctx context.Context, id string) error
 	CreateFoodOrder(ctx context.Context, o models.FoodOrder) (*models.FoodOrder, error)
 	ListFoodOrders(ctx context.Context, limit int) ([]models.FoodOrder, error)
+	CheckPartyAvailability(ctx context.Context, dateStr, startTime, endTime, zoneAccess string) (*models.PartyAvailabilityResponse, error)
+	CreatePartyBooking(ctx context.Context, b models.PartyBooking) (*models.PartyBooking, error)
+	ListPartyBookings(ctx context.Context, dateStr, status string, limit int) ([]models.PartyBooking, error)
+	UpdatePartyBookingStatus(ctx context.Context, id, status string) (*models.PartyBooking, error)
+	IsWalkInBlockedOnDate(ctx context.Context, dateStr string) (*models.PartyBooking, error)
 	CreateExpense(ctx context.Context, e models.Expense) (*models.Expense, error)
 	ListExpenses(ctx context.Context, category string, limit int) ([]models.Expense, error)
 	DeleteExpense(ctx context.Context, id string) error

@@ -50,6 +50,7 @@
       <button class="nav-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">📊 Live Dashboard</button>
       <button class="nav-btn" data-tab="scanner" onclick="switchTab('scanner')">📷 QR Access Scanner</button>
       <button class="nav-btn" data-tab="walkin" onclick="switchTab('walkin')">🚶 Walk-In &amp; Billing</button>
+      <button class="nav-btn" data-tab="parties" onclick="switchTab('parties')">🎂 Birthday Parties</button>
       <button class="nav-btn" data-tab="food" onclick="switchTab('food')">🍿 Food &amp; Snacks</button>
       <button class="nav-btn" data-tab="customers" onclick="switchTab('customers')">👨‍👧 Registration &amp; Members</button>
       <button class="nav-btn" data-tab="memberships" onclick="switchTab('memberships')">🎟️ Memberships &amp; Passes</button>
@@ -522,6 +523,7 @@
               <div class="card-title">
                 <span>🚶 Walk-In Entry &amp; Bill Generator (No Registration Needed)</span>
               </div>
+              <div id="wi-party-block-banner" class="hidden" style="background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:12px;"></div>
               <form id="walkin-form">
                 <div class="form-row">
                   <div>
@@ -639,7 +641,7 @@
                   </div>
                 </div>
 
-                <button type="submit" class="btn btn-primary" style="width:100%; padding:11px;">🧾 Generate Bill &amp; Check In</button>
+                <button type="submit" id="wi-submit-btn" class="btn btn-primary" style="width:100%; padding:11px;">🧾 Generate Bill &amp; Check In</button>
               </form>
             </div>
 
@@ -658,6 +660,151 @@
                     <tr><th>Bill # / Time</th><th>Guardian</th><th>Kids Attending</th><th>Area</th><th>Total</th><th>Status</th><th>Actions</th></tr>
                   </thead>
                   <tbody id="walkin-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: BIRTHDAY PARTY CLUB BOOKINGS -->
+        <section id="tab-parties" class="tab-section hidden">
+          <div class="grid grid-2" style="align-items:start;">
+            <div class="card">
+              <div class="card-title">
+                <span>🎂 Book Club for Birthday Party (&lt; 1 Month Ahead)</span>
+              </div>
+              <form id="party-form">
+                <div class="form-row">
+                  <div>
+                    <label for="pty-host-name">Host / Parent Name *</label>
+                    <input id="pty-host-name" required placeholder="e.g. Anjali Menon" />
+                  </div>
+                  <div>
+                    <label for="pty-host-phone">Host Phone *</label>
+                    <input id="pty-host-phone" required placeholder="e.g. 9876543210" />
+                  </div>
+                  <div>
+                    <label for="pty-host-email">Host Email (For Booking Receipt)</label>
+                    <input id="pty-host-email" type="email" placeholder="e.g. anjali@example.com" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="pty-kid-name">Birthday Star Name *</label>
+                    <input id="pty-kid-name" required placeholder="e.g. Aarav" />
+                  </div>
+                  <div>
+                    <label for="pty-kid-age">Turning Age</label>
+                    <input id="pty-kid-age" type="number" min="1" max="99" value="7" />
+                  </div>
+                  <div>
+                    <label for="pty-guests">Expected Guests</label>
+                    <input id="pty-guests" type="number" min="1" value="20" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="pty-date">Party Date * (&lt; 1 month)</label>
+                    <input id="pty-date" type="date" required onchange="checkPartyAvailabilityUI()" />
+                  </div>
+                  <div>
+                    <label for="pty-start">Start Time *</label>
+                    <input id="pty-start" type="time" value="14:00" required onchange="checkPartyAvailabilityUI()" />
+                  </div>
+                  <div>
+                    <label for="pty-end">End Time *</label>
+                    <input id="pty-end" type="time" value="18:00" required onchange="checkPartyAvailabilityUI()" />
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin:-4px 0 10px;">
+                  <span style="font-size:11px; color:var(--muted); align-self:center;">Quick Slots:</span>
+                  <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="setPartyTimeSlot('10:00','13:00')">Morning (10:00–13:00)</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="setPartyTimeSlot('14:00','18:00')">Afternoon (14:00–18:00)</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="setPartyTimeSlot('17:00','21:00')">Evening (17:00–21:00)</button>
+                </div>
+
+                <div class="form-group">
+                  <label>Select Facilities Combination * (Select 1 or Multiple)</label>
+                  <div id="party-zones-box" style="display:flex; flex-wrap:wrap; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);"></div>
+                </div>
+
+                <div id="party-avail-banner" style="padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface-alt); font-size:12px; margin-bottom:12px;">
+                  Select a party date &amp; time slot to check live availability.
+                </div>
+
+                <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                    <label style="margin:0; font-weight:700;">🍿 Add-On Popcorn, Snacks &amp; Cool Drinks (Optional)</label>
+                    <span id="pty-food-total-badge" style="font-size:12px; font-weight:700; color:var(--primary);">Food: ₹0</span>
+                  </div>
+                  <div id="party-food-picker" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(195px, 1fr)); gap:8px; max-height:175px; overflow:auto;"></div>
+                </div>
+
+                <div class="form-row">
+                  <div>
+                    <label for="pty-discount">Discount (%)</label>
+                    <input id="pty-discount" type="number" min="0" max="100" step="0.5" value="0" oninput="updatePartyBillPreview()" />
+                  </div>
+                  <div>
+                    <label for="pty-payment">Payment Method</label>
+                    <select id="pty-payment" onchange="togglePartyCashBox()">
+                      <option value="upi">UPI / QR Pay</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                      <option value="bank_transfer">Bank Transfer</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="pty-notes">Theme / Decor Notes</label>
+                    <input id="pty-notes" placeholder="e.g. Spider-Man cake table, balloons" />
+                  </div>
+                </div>
+
+                <div id="pty-cash-wrap" class="form-row hidden" style="background:#fefce8; border:1px solid #fde047; border-radius:8px; padding:10px; margin-bottom:12px;">
+                  <div>
+                    <label for="pty-cash-given">Cash Received (<span class="currency-sym-label">₹</span>)</label>
+                    <input id="pty-cash-given" type="number" min="0" step="0.01" placeholder="Enter cash given" oninput="updatePartyBillPreview()" />
+                  </div>
+                  <div style="display:flex; flex-direction:column; justify-content:center;">
+                    <div style="font-size:11px; color:var(--muted); font-weight:700;">CHANGE TO RETURN</div>
+                    <div id="pty-cash-change" style="font-size:18px; font-weight:800; color:#15803d;">₹0</div>
+                  </div>
+                </div>
+
+                <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:12px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div style="font-size:12px; color:#0369a1; font-weight:700;">PARTY BOOKING SUMMARY</div>
+                    <div id="pty-bill-breakdown" style="font-size:13px; color:#334155;">Select facilities to compute package price</div>
+                  </div>
+                  <div style="text-align:right;">
+                    <div style="font-size:11px; color:var(--muted); font-weight:700;">TOTAL PAYABLE</div>
+                    <div id="pty-bill-total" style="font-size:24px; font-weight:800; color:#0369a1;">₹0</div>
+                  </div>
+                </div>
+
+                <button type="submit" id="pty-submit-btn" class="btn btn-primary" style="width:100%; padding:11px;">🎂 Confirm Birthday Booking &amp; Block Walk-Ins on Date</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>📅 Scheduled Birthday Party Bookings</span>
+                <select id="party-filter-status" style="max-width:160px;" onchange="loadPartiesTab()">
+                  <option value="">All Bookings</option>
+                  <option value="confirmed">Confirmed (Blocks Walk-In)</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+              <div style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+                Note: Any <strong>Confirmed</strong> booking locks Walk-In entry for that calendar date. Cancelling immediately re-opens walk-ins.
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Booking # / Date</th><th>Host &amp; Kid</th><th>Facilities</th><th>Total</th><th>Status</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="party-bookings-body"></tbody>
                 </table>
               </div>
             </div>
@@ -819,7 +966,7 @@
                 <h4 style="margin:0 0 8px; font-size:13px;">Revenue &amp; Net Profit by Period (<span id="fin-period-label">Daily</span>)</h4>
                 <div class="table-wrap">
                   <table>
-                    <thead><tr><th>Period</th><th>Walk-In</th><th>Membership</th><th>Food</th><th>Revenue</th><th>Salaries &amp; Exp.</th><th>Net Profit</th></tr></thead>
+                    <thead><tr><th>Period</th><th>Walk-In</th><th>Membership</th><th>Food</th><th>Party</th><th>Revenue</th><th>Salaries &amp; Exp.</th><th>Net Profit</th></tr></thead>
                     <tbody id="fin-buckets-body"></tbody>
                   </table>
                 </div>
@@ -1051,12 +1198,37 @@
                 </div>
                 <div class="form-row">
                   <div>
-                    <label for="set-walkin-both">All-Facilities Combo Rate (<span class="currency-sym-label">₹</span>)</label>
+                    <label for="set-walkin-both">Walk-In Combo Rate (<span class="currency-sym-label">₹</span>)</label>
                     <input id="set-walkin-both" type="number" min="0" step="1" value="449" required />
+                  </div>
+                  <div>
+                    <label for="set-party-both">All-Facilities Party Combo (<span class="currency-sym-label">₹</span>)</label>
+                    <input id="set-party-both" type="number" min="0" step="1" value="8999" required />
                   </div>
                 </div>
                 <button type="submit" class="btn btn-primary">Save Center &amp; Currency Settings</button>
               </form>
+              <div style="border-top:1px solid var(--border); margin-top:14px; padding-top:12px;">
+                <strong style="font-size:13px; display:block; margin-bottom:6px;">🎂 Custom Facility Combination Pricing (Birthday Parties)</strong>
+                <div id="admin-party-packages-list" style="display:grid; gap:6px; margin-bottom:10px;"></div>
+                <form id="party-pkg-form">
+                  <div class="form-row">
+                    <div>
+                      <label for="ppkg-name">Package / Combo Name *</label>
+                      <input id="ppkg-name" placeholder="e.g. Pool + Play VIP Party" required />
+                    </div>
+                    <div>
+                      <label for="ppkg-price">Party Price (<span class="currency-sym-label">₹</span>) *</label>
+                      <input id="ppkg-price" type="number" min="1" step="1" placeholder="8999" required />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>Facilities Included in This Combo</label>
+                    <div id="ppkg-zones-box" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+                  </div>
+                  <button type="submit" class="btn btn-success btn-sm">+ Save Combination Price</button>
+                </form>
+              </div>
             </div>
 
             <div class="card">

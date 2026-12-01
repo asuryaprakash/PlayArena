@@ -28,6 +28,7 @@ type Zone struct {
 	MaxCapacity      int    `json:"max_capacity"`
 	CurrentOccupancy int    `json:"current_occupancy"`
 	WalkInPriceCents int    `json:"walkin_price_cents"`
+	PartyPriceCents  int    `json:"party_price_cents"`
 	MinAge           int    `json:"min_age"`
 	MaxAge           int    `json:"max_age"`
 	Status           string `json:"status"` // open, maintenance, closed
@@ -215,18 +216,28 @@ type MobilePassResponse struct {
 	RecentCheckIns  []AccessLog      `json:"recent_check_ins"`
 }
 
-// ArenaSettings holds configurable global settings such as center details, currency, walk-in rates, and audit email schedule.
+// PartyPackageRule stores an admin-configurable birthday party price for a specific facility combination.
+type PartyPackageRule struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	ZoneIDs    []string `json:"zone_ids"`
+	PriceCents int      `json:"price_cents"`
+}
+
+// ArenaSettings holds configurable global settings such as center details, currency, walk-in rates, party pricing, and audit email schedule.
 type ArenaSettings struct {
-	ArenaName            string `json:"arena_name"`
-	ArenaAddress         string `json:"arena_address"`
-	ArenaPhone           string `json:"arena_phone"`
-	ArenaEmail           string `json:"arena_email"`
-	CurrencyCode         string `json:"currency_code"`   // e.g. INR, USD, EUR, GBP, AED
-	CurrencySymbol       string `json:"currency_symbol"` // e.g. ₹, $, €, £
-	WalkInPoolPriceCents int    `json:"walkin_pool_price_cents"`
-	WalkInKidsPriceCents int    `json:"walkin_kids_price_cents"`
-	WalkInBothPriceCents int    `json:"walkin_both_price_cents"`
-	CustomerEmailEnabled bool   `json:"customer_email_enabled"`
+	ArenaName            string             `json:"arena_name"`
+	ArenaAddress         string             `json:"arena_address"`
+	ArenaPhone           string             `json:"arena_phone"`
+	ArenaEmail           string             `json:"arena_email"`
+	CurrencyCode         string             `json:"currency_code"`   // e.g. INR, USD, EUR, GBP, AED
+	CurrencySymbol       string             `json:"currency_symbol"` // e.g. ₹, $, €, £
+	WalkInPoolPriceCents int                `json:"walkin_pool_price_cents"`
+	WalkInKidsPriceCents int                `json:"walkin_kids_price_cents"`
+	WalkInBothPriceCents int                `json:"walkin_both_price_cents"`
+	PartyBothPriceCents  int                `json:"party_both_price_cents"`
+	PartyPackages        []PartyPackageRule `json:"party_packages"`
+	CustomerEmailEnabled bool               `json:"customer_email_enabled"`
 	AuditEmailEnabled    bool   `json:"audit_email_enabled"`
 	AuditEmailTo         string `json:"audit_email_to"`
 	AuditEmailFrequency  string `json:"audit_email_frequency"` // daily, weekly, monthly
@@ -351,6 +362,54 @@ type FoodOrder struct {
 	CreatedAt         string           `json:"created_at"`
 }
 
+// PartyBooking represents a birthday party reservation blocking walk-ins on the booked date.
+type PartyBooking struct {
+	ID                string           `json:"id"`
+	BookingNumber     string           `json:"booking_number"`
+	HostName          string           `json:"host_name"`
+	HostPhone         string           `json:"host_phone"`
+	HostEmail         string           `json:"host_email"`
+	BirthdayKidName   string           `json:"birthday_kid_name"`
+	BirthdayKidAge    int              `json:"birthday_kid_age"`
+	PartyDate         string           `json:"party_date"` // YYYY-MM-DD
+	StartTime         string           `json:"start_time"` // HH:MM
+	EndTime           string           `json:"end_time"`   // HH:MM
+	ZoneAccess        string           `json:"zone_access"`
+	GuestsCount       int              `json:"guests_count"`
+	BasePriceCents    int              `json:"base_price_cents"`
+	DiscountPercent   float64          `json:"discount_percent"`
+	DiscountCents     int              `json:"discount_cents"`
+	FoodItems         []WalkInFoodItem `json:"food_items"`
+	FoodTotalCents    int              `json:"food_total_cents"`
+	TotalCents        int              `json:"total_cents"`
+	CashTenderedCents int              `json:"cash_tendered_cents"`
+	CashChangeCents   int              `json:"cash_change_cents"`
+	Currency          string           `json:"currency"`
+	PaymentMethod     string           `json:"payment_method"`
+	Status            string           `json:"status"` // confirmed, completed, cancelled
+	Notes             string           `json:"notes"`
+	CreatedBy         string           `json:"created_by"`
+	CreatedAt         string           `json:"created_at"`
+	UpdatedAt         string           `json:"updated_at"`
+	EmailStatus       string           `json:"email_status,omitempty"`
+}
+
+// PartyAvailabilityResponse reports real-time slot availability, date-window bounds (<1 month), resolved combination pricing, and walk-in block state.
+type PartyAvailabilityResponse struct {
+	Date               string         `json:"date"`
+	StartTime          string         `json:"start_time"`
+	EndTime            string         `json:"end_time"`
+	ZoneAccess         string         `json:"zone_access"`
+	Available          bool           `json:"available"`
+	Reason             string         `json:"reason,omitempty"`
+	MinDate            string         `json:"min_date"`
+	MaxDate            string         `json:"max_date"`
+	BasePriceCents     int            `json:"base_price_cents"`
+	PriceSource        string         `json:"price_source"`
+	WalkInBlockedToday bool           `json:"walkin_blocked_today"`
+	ExistingBookings   []PartyBooking `json:"existing_bookings"`
+}
+
 // WalkInEntry represents a non-registered guest group (1 guardian + 1 or more kids) with generated bill.
 type WalkInEntry struct {
 	ID                string           `json:"id"`
@@ -428,10 +487,12 @@ type FinancePeriodBucket struct {
 	WalkInBills        int    `json:"walkin_bills"`
 	MembershipBills    int    `json:"membership_bills"`
 	FoodBills          int    `json:"food_bills"`
+	PartyBills         int    `json:"party_bills"`
 	WalkInKidsCount    int    `json:"walkin_kids_count"`
 	WalkInCents        int    `json:"walkin_cents"`
 	MembershipCents    int    `json:"membership_cents"`
 	FoodCents          int    `json:"food_cents"`
+	PartyCents         int    `json:"party_cents"`
 	TotalCents         int    `json:"total_cents"`
 	SalariesCents      int    `json:"salaries_cents"`
 	OtherExpensesCents int    `json:"other_expenses_cents"`

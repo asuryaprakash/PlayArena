@@ -744,19 +744,19 @@ func TestRoleBasedAccessControl(t *testing.T) {
 		return rec.Code
 	}
 
-	// 1. Admin gets all 10 tabs & can access finance/audit/admin
+	// 1. Admin gets all 11 tabs & can access finance/audit/admin
 	adminTok, adminTabs, adminDef := login("admin", "admin123")
-	if len(adminTabs) != 10 || adminDef != "dashboard" {
-		t.Fatalf("expected admin 10 tabs default dashboard, got %v default=%s", adminTabs, adminDef)
+	if len(adminTabs) != 11 || adminDef != "dashboard" {
+		t.Fatalf("expected admin 11 tabs default dashboard, got %v default=%s", adminTabs, adminDef)
 	}
 	if code := call(http.MethodGet, "/api/v1/finance/report", adminTok, nil); code != http.StatusOK {
 		t.Fatalf("admin finance report expected 200, got %d", code)
 	}
 
-	// 2. Front Desk gets only 6 reception tabs (including food) & is blocked from finance, audit, maintenance, admin write
+	// 2. Front Desk gets only 7 reception tabs (including parties + food) & is blocked from finance, audit, maintenance, admin write
 	deskTok, deskTabs, deskDef := login("desk", "desk123")
-	if len(deskTabs) != 6 || deskDef != "dashboard" {
-		t.Fatalf("expected front_desk 6 tabs default dashboard, got %v default=%s", deskTabs, deskDef)
+	if len(deskTabs) != 7 || deskDef != "dashboard" {
+		t.Fatalf("expected front_desk 7 tabs default dashboard, got %v default=%s", deskTabs, deskDef)
 	}
 	for _, blocked := range []string{"/api/v1/finance/report", "/api/v1/expenses", "/api/v1/audit", "/api/v1/maintenance/tasks", "/api/v1/employees"} {
 		if code := call(http.MethodGet, blocked, deskTok, nil); code != http.StatusForbidden {
@@ -1693,5 +1693,164 @@ func TestFoodMenuAndIntegratedWalkInOrdering(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &fin)
 	if len(fin.Buckets) == 0 || fin.Buckets[0].FoodBills != 1 || fin.Buckets[0].FoodCents != 14900 {
 		t.Fatalf("expected finance food bucket (1 bill / 14900), got %+v", fin.Buckets)
+	}
+}
+
+func TestBirthdayPartyBookingAvailabilityPricingAndWalkInBlock(t *testing.T) {
+	srv := setupTestServer(t)
+
+	loginAs := func(u, p string) string {
+		b, _ := json.Marshal(map[string]string{"username": u, "password": p})
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(b)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("login %s failed: %d", u, rec.Code)
+		}
+		var out struct{ Token string `json:"token"` }
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out.Token
+	}
+	adminTok := loginAs("admin", "admin123")
+	deskTok := loginAs("desk", "desk123")
+
+	// 1. Admin configures facility party rate + custom facility combination package pricing
+	zUpd, _ := json.Marshal(models.Zone{
+		Name: "Kids Play Area", MaxCapacity: 60, WalkInPriceCents: 24900, PartyPriceCents: 600000, Status: "open",
+	})
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/zones/kids_play", bytes.NewReader(zUpd))
+	req.Header.Set("Authorization", "Bearer "+adminTok)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update kids_play party price failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	setBody, _ := json.Marshal(models.ArenaSettings{
+		ArenaName:           "PlayArena",
+		PartyBothPriceCents: 999900,
+		PartyPackages: []models.PartyPackageRule{
+			{Name: "VIP Pool + Kids Combo", ZoneIDs: []string{"kids_play", "swimming_pool"}, PriceCents: 950000},
+		},
+	})
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/settings", bytes.NewReader(setBody))
+	req.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update settings party pricing failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Date >= 1 month away must NOT be allowed; date < 1 month must be allowed with configured combo price
+	today := time.Now().In(time.Local)
+	todayStr := today.Format("2006-01-02")
+	oneMonthOutStr := today.AddDate(0, 1, 0).Format("2006-01-02")
+	pastStr := today.AddDate(0, 0, -1).Format("2006-01-02")
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/parties/availability?date="+oneMonthOutStr+"&start_time=14:00&end_time=17:00&zone_access=swimming_pool,kids_play", nil)
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("availability check expected 200, got %d", rec.Code)
+	}
+	var farAvail models.PartyAvailabilityResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &farAvail)
+	if farAvail.Available || !strings.Contains(farAvail.Reason, "less than 1 month") {
+		t.Fatalf("expected date >= 1 month rejected cleanly, got %+v", farAvail)
+	}
+
+	// Also ensure past date fails booking
+	badPast, _ := json.Marshal(models.PartyBooking{
+		HostName: "Late", HostPhone: "9000000000", PartyDate: pastStr, StartTime: "14:00", EndTime: "17:00", ZoneAccess: "kids_play",
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/parties", bytes.NewReader(badPast))
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("past party date expected 400, got %d", rec.Code)
+	}
+
+	// Check availability for today with combo facilities
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/parties/availability?date="+todayStr+"&start_time=14:00&end_time=17:00&zone_access=swimming_pool,kids_play", nil)
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	var todayAvail models.PartyAvailabilityResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &todayAvail)
+	if !todayAvail.Available || todayAvail.BasePriceCents != 950000 {
+		t.Fatalf("expected combo available at 950000, got %+v", todayAvail)
+	}
+
+	// 3. Confirm booking today (with cash change + food item) -> blocks overlapping party slot AND blocks Walk-Ins on today!
+	ptyReq, _ := json.Marshal(models.PartyBooking{
+		HostName: "Anjali Menon", HostPhone: "9876500111", BirthdayKidName: "Aarav", BirthdayKidAge: 7,
+		PartyDate: todayStr, StartTime: "14:00", EndTime: "17:00", ZoneAccess: "swimming_pool,kids_play",
+		GuestsCount: 25, PaymentMethod: "cash", CashTenderedCents: 1000000,
+		FoodItems: []models.WalkInFoodItem{{FoodItemID: "food_popcorn_salted", Qty: 2}},
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/parties", bytes.NewReader(ptyReq))
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create birthday booking expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var created models.PartyBooking
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	// Base 950000 + 2*8000 (16000) = 966000; cash 1000000 -> change 34000
+	if created.BasePriceCents != 950000 || created.FoodTotalCents != 16000 || created.TotalCents != 966000 || created.CashChangeCents != 34000 {
+		t.Fatalf("unexpected party billing: %+v", created)
+	}
+
+	// Availability check during overlapping 15:00-18:00 returns Available=false + WalkInBlockedToday=true
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/parties/availability?date="+todayStr+"&start_time=15:00&end_time=18:00&zone_access=kids_play", nil)
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	var overlapAvail models.PartyAvailabilityResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &overlapAvail)
+	if overlapAvail.Available || !overlapAvail.WalkInBlockedToday {
+		t.Fatalf("expected slot conflict and walkin_blocked_today=true, got %+v", overlapAvail)
+	}
+
+	// Attempt Walk-In today -> MUST be blocked (400)!
+	wiReq, _ := json.Marshal(models.WalkInEntry{
+		GuardianName: "Blocked Guest", GuardianPhone: "9811199999", KidsNames: []string{"Neil"}, KidsCount: 1,
+		ZoneAccess: "kids_play", PaymentMethod: "upi", WaiverSigned: true,
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/walkins", bytes.NewReader(wiReq))
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "walk-ins are not allowed today") {
+		t.Fatalf("expected walk-in blocked today due to birthday booking, got code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Financial Audit includes party booking revenue
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/finance/report?period=daily", nil)
+	req.Header.Set("Authorization", "Bearer "+adminTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	var fin models.FinanceReport
+	_ = json.Unmarshal(rec.Body.Bytes(), &fin)
+	if len(fin.Buckets) == 0 || fin.Buckets[0].PartyBills != 1 || fin.Buckets[0].PartyCents != 966000 {
+		t.Fatalf("expected finance party bucket (1 bill / 966000), got %+v", fin.Buckets)
+	}
+
+	// 4. Cancelling the party booking re-allows Walk-Ins today
+	req = httptest.NewRequest(http.MethodPatch, "/api/v1/parties/"+created.ID+"/status", bytes.NewReader([]byte(`{"status":"cancelled"}`)))
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cancel booking expected 200, got %d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/walkins", bytes.NewReader(wiReq))
+	req.Header.Set("Authorization", "Bearer "+deskTok)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("walk-in after booking cancellation expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
