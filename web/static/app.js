@@ -687,10 +687,12 @@ function viewSafetyDocs(kind, id) {
     </div>
   `;
   document.getElementById('doc-modal').classList.remove('hidden');
+  if (typeof syncModalPrintState === 'function') syncModalPrintState();
 }
 
 function closeDocModal() {
   document.getElementById('doc-modal').classList.add('hidden');
+  if (typeof syncModalPrintState === 'function') syncModalPrintState();
 }
 
 // --- CUSTOMERS ---
@@ -979,6 +981,30 @@ async function sendReceiptEmail(endpoint, defaultEmail) {
   } catch (err) { showToast(`Email failed: ${err.message}`); }
 }
 
+function syncModalPrintState() {
+  const docOpen = !document.getElementById('doc-modal')?.classList.contains('hidden');
+  const qrOpen = !document.getElementById('qr-modal')?.classList.contains('hidden');
+  document.body.classList.toggle('modal-open', docOpen || qrOpen);
+}
+
+async function printCurrentDocument() {
+  syncModalPrintState();
+  const visibleImgs = Array.from(document.querySelectorAll('.modal-backdrop:not(.hidden) img')).filter(img => img.getAttribute('src') && !img.complete);
+  if (visibleImgs.length) {
+    await Promise.race([
+      Promise.all(visibleImgs.map(img => new Promise(res => {
+        img.addEventListener('load', res, { once: true });
+        img.addEventListener('error', res, { once: true });
+      }))),
+      new Promise(res => setTimeout(res, 1500)),
+    ]);
+  }
+  window.print();
+}
+
+window.addEventListener('beforeprint', syncModalPrintState);
+window.addEventListener('afterprint', syncModalPrintState);
+
 function renderPrintableReceipt({ title, subtitle, billNumber, dateStr, lines, totalLabel, totalCents, qrToken, emailEndpoint, defaultEmail, emailStatus }) {
   const s = state.settings || {};
   const addrLine = s.arena_address ? `<div style="font-size:12px; color:#475569;">${esc(s.arena_address)}</div>` : '';
@@ -1000,7 +1026,7 @@ function renderPrintableReceipt({ title, subtitle, billNumber, dateStr, lines, t
     const hint = !isSent && String(emailStatus).includes('SMTP not configured')
       ? ' — configure SMTP in Admin → Email Delivery'
       : '';
-    emailBanner = `<div style="margin-top:10px; padding:8px 10px; border-radius:8px; border:1px solid ${bd}; background:${bg}; color:${fg}; font-size:12px;">${isSent ? '✅' : '⚠️'} Email: ${esc(emailStatus)}${esc(hint)}</div>`;
+    emailBanner = `<div class="no-print" style="margin-top:10px; padding:8px 10px; border-radius:8px; border:1px solid ${bd}; background:${bg}; color:${fg}; font-size:12px;">${isSent ? '✅' : '⚠️'} Email: ${esc(emailStatus)}${esc(hint)}</div>`;
   }
   document.getElementById('doc-modal-title').textContent = title;
   document.getElementById('doc-modal-body').innerHTML = `
@@ -1022,12 +1048,13 @@ function renderPrintableReceipt({ title, subtitle, billNumber, dateStr, lines, t
       ${qrImg}
     </div>
     ${emailBanner}
-    <div style="margin-top:12px; display:flex; justify-content:flex-end; gap:8px;">
+    <div class="no-print" style="margin-top:12px; display:flex; justify-content:flex-end; gap:8px;">
       ${emailBtn}
-      <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">🖨️ Print Bill</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="printCurrentDocument()">🖨️ Print Bill</button>
     </div>
   `;
   document.getElementById('doc-modal').classList.remove('hidden');
+  syncModalPrintState();
 }
 
 function printMembershipBill(id, emailStatusOverride) {
@@ -1070,10 +1097,12 @@ function openQRModal(token, name, plan) {
   document.getElementById('qr-modal-img').src = '/api/v1/passes/qr.png?token=' + encodeURIComponent(token);
   document.getElementById('qr-modal-mobile-link').href = '/mobile?qr=' + encodeURIComponent(token);
   document.getElementById('qr-modal').classList.remove('hidden');
+  if (typeof syncModalPrintState === 'function') syncModalPrintState();
 }
 
 function closeQRModal() {
   document.getElementById('qr-modal').classList.add('hidden');
+  if (typeof syncModalPrintState === 'function') syncModalPrintState();
 }
 
 async function renewMembership(id, planId) {

@@ -1523,9 +1523,9 @@
       <div id="qr-modal-plan" style="font-size:13px; color:var(--muted); margin-bottom:14px;"></div>
       <img id="qr-modal-img" width="220" height="220" alt="QR Pass" style="border:1px solid var(--border); border-radius:12px; padding:8px; background:#fff;" />
       <div id="qr-modal-token" style="font-family:monospace; font-size:16px; font-weight:800; margin:10px 0;"></div>
-      <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:12px;">
+      <div class="no-print" style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:12px;">
         <a id="qr-modal-mobile-link" href="#" target="_blank" class="btn btn-primary btn-sm">Open Mobile Pass</a>
-        <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">Print Pass</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="printCurrentDocument()">Print Pass</button>
         <button type="button" class="btn btn-outline btn-sm" onclick="closeQRModal()">Close</button>
       </div>
     </div>
@@ -1549,7 +1549,7 @@
   <!-- SAFETY DOCUMENT VIEWER MODAL -->
   <div id="doc-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeDocModal()">
     <div class="modal-card" style="max-width:560px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h3 id="doc-modal-title" style="margin:0;">Safety Verification</h3>
         <button type="button" class="btn btn-outline btn-sm" onclick="closeDocModal()">Close</button>
       </div>

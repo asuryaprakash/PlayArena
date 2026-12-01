@@ -352,3 +352,63 @@ tr:hover td { background: #f8fafc; }
   .nav-btn { width: auto; padding: 8px 10px; font-size: 12px; }
   .content { padding: 14px; }
 }
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    margin: 0 !important;
+  }
+  #login-view,
+  #toast,
+  #capture-modal,
+  .hidden,
+  .modal-backdrop.hidden,
+  .sidebar,
+  .topbar,
+  .no-print,
+  .btn,
+  button,
+  form {
+    display: none !important;
+  }
+  /* When a receipt / QR pass / document modal is open, print ONLY that visible modal */
+  body.modal-open #app-view {
+    display: none !important;
+  }
+  .main-area,
+  .content {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+  .modal-backdrop:not(.hidden) {
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  .modal-backdrop:not(.hidden) .modal-card {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    max-width: 520px !important;
+    width: 100% !important;
+  }
+  #printable-bill-area {
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 8px !important;
+    padding: 18px !important;
+    max-width: 480px;
+    width: 100%;
+    margin: 0 auto !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
