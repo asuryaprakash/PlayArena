@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>PlayArena Staff Mobile Scanner</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; padding: 14px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .card { background: #1e293b; border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    select, input, button {
+      width: 100%;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #fff;
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+    button { background: #0284c7; border: none; font-weight: 700; cursor: pointer; }
+    .btn-green { background: #10b981; color: #052e16; }
+    .btn-red { background: #ef4444; }
+    .cam-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4/3;
+      background: #020617;
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+      margin-bottom: 10px;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .result { padding: 14px; border-radius: 12px; background: #0f172a; border: 2px solid #334155; }
+    .result.ok { background: #064e3b; border-color: #10b981; }
+    .result.err { background: #7f1d1d; border-color: #ef4444; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <strong>📷 Staff Mobile Gate Scanner</strong>
+      <a href="/" style="color:#38bdf8; font-size:12px; text-decoration:none;">Desktop Portal &rarr;</a>
+    </div>
+
+    <div id="auth-box" class="card">
+      <div style="font-size:13px; margin-bottom:8px;">Sign in to enable mobile gate scanning</div>
+      <form id="m-login-form">
+        <input id="m-user" placeholder="Username (e.g. lifeguard or desk)" value="lifeguard" required />
+        <input id="m-pass" type="password" placeholder="Password (guard123)" value="guard123" required />
+        <button type="submit">Sign In</button>
+      </form>
+      <div id="m-login-err" style="color:#fca5a5; font-size:12px;"></div>
+    </div>
+
+    <div id="scanner-box" class="hidden">
+      <div class="card">
+        <select id="m-zone">
+          <option value="swimming_pool">🏊 Swimming Pool Gate</option>
+          <option value="kids_play">🧸 Kids Play Area Gate</option>
+        </select>
+        <div class="cam-box">
+          <video id="m-video" playsinline muted class="hidden"></video>
+          <canvas id="m-canvas" class="hidden"></canvas>
+          <span id="m-cam-hint">Tap Start Camera or type code below</span>
+        </div>
+        <button id="m-start-btn" class="btn-green" onclick="startCam()">Start Rear Camera</button>
+        <button id="m-stop-btn" class="btn-red hidden" onclick="stopCam()">Stop Camera</button>
+        <form id="m-manual-form" style="margin-top:8px;">
+          <input id="m-manual-token" placeholder="Manual QR code (e.g. PA-1001-POOL-PLAY)" />
+          <button type="submit">Scan / Verify</button>
+        </form>
+      </div>
+
+      <div id="m-result" class="result">Ready to scan a member QR pass.</div>
+    </div>
+  </div>
+
+  <script src="/static/vendor/jsQR.min.js"></script>
+  <script>
+    let token = localStorage.getItem('pa_token') || '';
+    let stream = null;
+    let timer = null;
+    let lastCode = '';
+    let lastAt = 0;
+
+    function esc(v) {
+      return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    function showApp() {
+      document.getElementById('auth-box').classList.add('hidden');
+      document.getElementById('scanner-box').classList.remove('hidden');
+    }
+
+    document.getElementById('m-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/v1/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('m-user').value.trim(),
+            password: document.getElementById('m-pass').value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Login failed');
+        token = data.token;
+        localStorage.setItem('pa_token', token);
+        localStorage.setItem('pa_employee', JSON.stringify(data.employee));
+        showApp();
+      } catch (err) {
+        document.getElementById('m-login-err').textContent = err.message;
+      }
+    });
+
+    async function verifyQR(qrToken) {
+      const zone_id = document.getElementById('m-zone').value;
+      try {
+        const res = await fetch('/api/v1/access/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+          body: JSON.stringify({ qr_token: qrToken, zone_id, action: 'auto', scanner_mode: 'mobile' }),
+        });
+        if (res.status === 401) {
+          localStorage.removeItem('pa_token');
+          location.reload();
+          return;
+        }
+        const data = await res.json();
+        const box = document.getElementById('m-result');
+        box.className = 'result ' + (data.allowed ? 'ok' : 'err');
+        const med = data.customer && data.customer.medical_notes
+          ? `<div style="margin-top:6px; background:#fef3c7; color:#78350f; padding:6px; border-radius:6px; font-weight:700; font-size:12px;">⚠ ${esc(data.customer.medical_notes)}</div>`
+          : '';
+        box.innerHTML = `
+          <div style="font-size:16px; font-weight:800;">${data.allowed ? '✅ GRANTED' : '⛔ DENIED'} (${esc(data.action_taken)})</div>
+          <div style="margin-top:4px;">${esc(data.message)}</div>
+          <div style="font-size:12px; opacity:0.85; margin-top:4px;">Occupancy: ${data.current_occupancy} / ${data.max_capacity}</div>
+          ${med}
+        `;
+      } catch (err) {
+        document.getElementById('m-result').textContent = err.message;
+      }
+    }
+
+    document.getElementById('m-manual-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = document.getElementById('m-manual-token').value.trim();
+      if (v) verifyQR(v);
+    });
+
+    async function startCam() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        const video = document.getElementById('m-video');
+        const canvas = document.getElementById('m-canvas');
+        const ctx = canvas.getContext('2d');
+        video.srcObject = stream;
+        await video.play();
+        video.classList.remove('hidden');
+        document.getElementById('m-cam-hint').classList.add('hidden');
+        document.getElementById('m-start-btn').classList.add('hidden');
+        document.getElementById('m-stop-btn').classList.remove('hidden');
+
+        const detector = ('BarcodeDetector' in window) ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null;
+        timer = setInterval(async () => {
+          if (!stream || video.readyState < 2) return;
+          let code = '';
+          try {
+            if (detector) {
+              const found = await detector.detect(video);
+              if (found.length) code = found[0].rawValue;
+            } else if (window.jsQR) {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const qr = window.jsQR(img.data, img.width, img.height);
+              if (qr && qr.data) code = qr.data;
+            }
+          } catch (_) {}
+          if (code) {
+            const now = Date.now();
+            if (code === lastCode && now - lastAt < 3000) return;
+            lastCode = code;
+            lastAt = now;
+            verifyQR(code);
+          }
+        }, 200);
+      } catch (err) {
+        alert('Camera error: ' + err.message);
+      }
+    }
+
+    function stopCam() {
+      if (timer) clearInterval(timer);
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      stream = null;
+      document.getElementById('m-video').classList.add('hidden');
+      document.getElementById('m-cam-hint').classList.remove('hidden');
+      document.getElementById('m-start-btn').classList.remove('hidden');
+      document.getElementById('m-stop-btn').classList.add('hidden');
+    }
+
+    if (token) showApp();
+  </script>
+</body>
+</html>

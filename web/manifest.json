@@ -1,0 +1,9 @@
+{
+  "name": "PlayArena — Pool & Kids Play Management",
+  "short_name": "PlayArena",
+  "start_url": "/mobile",
+  "display": "standalone",
+  "background_color": "#0b1324",
+  "theme_color": "#0284c7",
+  "description": "Swimming Pool & Kids Play Area digital QR pass, check-in, and facility status."
+}

@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlayArena Desktop — Pool & Kids Play Management</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <!-- LOGIN VIEW -->
+  <div id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="brand-badge">🏊 PlayArena Operations</div>
+      <p style="color: var(--muted); font-size: 13px; margin: 6px 0 18px;">
+        Swimming Pool &amp; Kids Play Area — Employee Desktop &amp; Cloud Portal
+      </p>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-username">Staff Username</label>
+          <input id="login-username" type="text" placeholder="e.g. admin" required />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" placeholder="Enter password" required />
+        </div>
+        <div id="login-error" class="badge badge-danger hidden" style="margin-bottom:10px; display:block;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%; padding:11px;">Sign In</button>
+      </form>
+      <div style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px;">
+        <div style="font-size:12px; color: var(--muted); font-weight:600;">Quick Demo Staff Accounts:</div>
+        <div class="demo-pills">
+          <button type="button" class="demo-pill" onclick="fillDemo('admin','admin123')">Admin (admin)</button>
+          <button type="button" class="demo-pill" onclick="fillDemo('desk','desk123')">Front Desk (desk)</button>
+          <button type="button" class="demo-pill" onclick="fillDemo('maint','maint123')">Maintenance (maint)</button>
+          <button type="button" class="demo-pill" onclick="fillDemo('lifeguard','guard123')">Lifeguard (lifeguard)</button>
+        </div>
+      </div>
+      <div style="margin-top: 14px; display:flex; justify-content:space-between; font-size:12px;">
+        <a href="/mobile" style="color: var(--primary); font-weight:600;">Member Mobile Pass &rarr;</a>
+        <a href="/scanner" style="color: var(--primary); font-weight:600;">Mobile Gate Scanner &rarr;</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP SHELL -->
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar">
+      <div id="sidebar-brand" class="sidebar-logo">Play<span>Arena</span></div>
+      <button class="nav-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">📊 Live Dashboard</button>
+      <button class="nav-btn" data-tab="scanner" onclick="switchTab('scanner')">📷 QR Access Scanner</button>
+      <button class="nav-btn" data-tab="walkin" onclick="switchTab('walkin')">🚶 Walk-In &amp; Billing</button>
+      <button class="nav-btn" data-tab="food" onclick="switchTab('food')">🍿 Food &amp; Snacks</button>
+      <button class="nav-btn" data-tab="customers" onclick="switchTab('customers')">👨‍👧 Registration &amp; Members</button>
+      <button class="nav-btn" data-tab="memberships" onclick="switchTab('memberships')">🎟️ Memberships &amp; Passes</button>
+      <button class="nav-btn" data-tab="maintenance" onclick="switchTab('maintenance')">🛠️ Employee Maintenance</button>
+      <button class="nav-btn" data-tab="finance" onclick="switchTab('finance')">💰 Financial Audit</button>
+      <button class="nav-btn" data-tab="audit" onclick="switchTab('audit')">📜 Audit History</button>
+      <button class="nav-btn" data-tab="admin" onclick="switchTab('admin')">☁️ Zones, Staff &amp; Mobile</button>
+
+      <div class="sidebar-footer">
+        <div id="staff-name" style="color:#fff; font-weight:700;"></div>
+        <div id="staff-role" style="text-transform:uppercase; font-size:11px; margin-bottom:10px;"></div>
+        <button class="btn btn-outline btn-sm" style="width:100%;" onclick="logout()">Sign Out</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <h1 id="page-title" class="topbar-title">Live Operations Dashboard</h1>
+        <div class="topbar-actions">
+          <form id="global-audit-form" style="display:flex; gap:6px; align-items:center;">
+            <input id="global-audit-input" type="search" placeholder="🔍 Quick-find audit (name, QR, staff)..." style="width:240px; padding:6px 10px; font-size:12px;" />
+          </form>
+          <a id="topbar-scanner-link" href="/scanner" target="_blank" class="btn btn-outline btn-sm">📱 Staff Mobile Scanner</a>
+          <a id="topbar-mobile-link" href="/mobile" target="_blank" class="btn btn-outline btn-sm">🪪 Member Mobile Pass</a>
+          <button class="btn btn-primary btn-sm" onclick="refreshCurrentTab()">↻ Refresh</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- TAB: DASHBOARD -->
+        <section id="tab-dashboard" class="tab-section">
+          <div class="grid grid-4" style="margin-bottom:16px;" id="dash-kpis"></div>
+          <div class="grid grid-2" style="margin-bottom:16px;" id="dash-zones"></div>
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="card-title">
+                <span>🟢 Currently Inside Zones</span>
+                <span class="badge badge-info" id="occ-count-badge">0 inside</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Member</th><th>Zone</th><th>Since</th><th>Action</th></tr>
+                  </thead>
+                  <tbody id="dash-occupants-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-title"><span>🚪 Recent QR Gate Activity</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Time</th><th>Member</th><th>Zone</th><th>Result</th></tr>
+                  </thead>
+                  <tbody id="dash-logs-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: QR ACCESS SCANNER -->
+        <section id="tab-scanner" class="tab-section hidden">
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="card-title">
+                <span>🔍 Gate QR Check-In / Check-Out</span>
+                <span class="badge badge-ok" id="scanner-ready-badge">USB &amp; Camera Ready</span>
+              </div>
+              <div class="form-row">
+                <div>
+                  <label for="scan-zone">Gate / Zone</label>
+                  <select id="scan-zone">
+                    <option value="swimming_pool">🏊 Swimming Pool</option>
+                    <option value="kids_play">🧸 Kids Play Area</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="scan-action">Scan Mode</label>
+                  <select id="scan-action">
+                    <option value="auto">Auto (Check-In / Check-Out)</option>
+                    <option value="check_in">Check-In Only</option>
+                    <option value="check_out">Check-Out Only</option>
+                  </select>
+                </div>
+              </div>
+
+              <form id="usb-scan-form" style="margin-bottom:16px;">
+                <label for="scan-token-input">USB QR Scanner / Manual Pass Code (Press Enter)</label>
+                <div style="display:flex; gap:8px;">
+                  <input id="scan-token-input" type="text" placeholder="Zap QR code or type PA-1001-POOL-PLAY" autocomplete="off" />
+                  <button type="submit" class="btn btn-primary">Verify</button>
+                </div>
+                <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+                  <button type="button" class="demo-pill" onclick="quickTestScan('PA-1001-POOL-PLAY')">Test: Priya (Combo)</button>
+                  <button type="button" class="demo-pill" onclick="quickTestScan('PA-2002-KIDS-PACK')">Test: Leo (Kids 10-Pack)</button>
+                </div>
+              </form>
+
+              <div style="border-top:1px solid var(--border); padding-top:14px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+                  <strong style="font-size:13px;">Webcam / Camera QR Scanner</strong>
+                  <div style="display:flex; gap:8px;">
+                    <button type="button" id="btn-start-cam" class="btn btn-success btn-sm" onclick="startDesktopCamera()">Start Camera</button>
+                    <button type="button" id="btn-stop-cam" class="btn btn-outline btn-sm hidden" onclick="stopDesktopCamera()">Stop Camera</button>
+                  </div>
+                </div>
+                <div class="camera-frame">
+                  <video id="desktop-video" playsinline muted class="hidden"></video>
+                  <canvas id="desktop-canvas" class="hidden"></canvas>
+                  <span id="cam-placeholder">Click "Start Camera" to scan QR passes with your webcam</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>🚦 Gate Verification Result</span></div>
+              <div id="scan-result-panel" class="scan-result-box">
+                <div style="color:var(--muted); font-weight:600;">Waiting for QR scan...</div>
+                <p style="font-size:13px; color:var(--muted);">
+                  Scan a member's QR pass using a USB desk scanner or webcam. PlayArena validates plan zone access, expiration, visit balance, liability waiver, and live zone capacity.
+                </p>
+              </div>
+              <div style="margin-top:16px;">
+                <h4 style="margin:0 0 8px; font-size:13px;">Recent Gate Scans</h4>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Time</th><th>Member</th><th>Zone</th><th>Action</th><th>Reason</th></tr></thead>
+                    <tbody id="scanner-recent-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: REGISTRATION & MEMBERS -->
+        <section id="tab-customers" class="tab-section hidden">
+          <div class="grid grid-2" style="align-items:start;">
+            <div class="card">
+              <div class="card-title">
+                <span id="cust-form-title">📝 Register Member / Child</span>
+                <button type="button" id="cust-cancel-btn" class="btn btn-outline btn-sm hidden" onclick="resetCustomerForm()">Cancel Edit</button>
+              </div>
+              <form id="customer-form">
+                <input type="hidden" id="cust-edit-id" value="" />
+                <div class="form-row">
+                  <div>
+                    <label for="cust-name">Full Name *</label>
+                    <input id="cust-name" required placeholder="e.g. Ananya Rao" />
+                  </div>
+                  <div>
+                    <label for="cust-phone">Phone Number *</label>
+                    <input id="cust-phone" required placeholder="e.g. 9876543210" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="cust-email">Email</label>
+                    <input id="cust-email" type="email" placeholder="parent@example.com" />
+                  </div>
+                  <div>
+                    <label for="cust-dob">Date of Birth</label>
+                    <input id="cust-dob" type="date" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="cust-emg-name">Emergency Contact Name</label>
+                    <input id="cust-emg-name" placeholder="Guardian / Spouse" />
+                  </div>
+                  <div>
+                    <label for="cust-emg-phone">Emergency Contact Phone</label>
+                    <input id="cust-emg-phone" placeholder="Phone number" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="cust-guardian">Parent / Guardian (if registering a Child)</label>
+                    <select id="cust-guardian"><option value="">-- Adult / Independent Member --</option></select>
+                  </div>
+                  <div style="display:flex; align-items:flex-end; padding-bottom:8px;">
+                    <label class="checkbox-row">
+                      <input id="cust-minor" type="checkbox" /> Minor / Child (Kids Play)
+                    </label>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="cust-aadhaar-num">Aadhaar Number (Safety Verification)</label>
+                    <input id="cust-aadhaar-num" maxlength="14" placeholder="e.g. 1234 5678 9012" />
+                  </div>
+                  <div>
+                    <label for="cust-medical">Medical / Allergy / Swim Notes</label>
+                    <input id="cust-medical" placeholder="e.g. Asthma inhaler, peanut allergy" />
+                  </div>
+                </div>
+
+                <!-- Safety Photo & Aadhaar Card Copy Placeholders -->
+                <div class="doc-capture-grid">
+                  <div class="doc-slot">
+                    <label>Member Photo (Safety ID)</label>
+                    <div id="cust-photo-preview" class="doc-preview">
+                      <div style="font-size:22px;">👤</div>
+                      <div>Photo Placeholder</div>
+                    </div>
+                    <input id="cust-photo-file" type="file" accept="image/*" class="hidden" onchange="handleDocFile(this, 'cust_photo')" />
+                    <div class="doc-actions">
+                      <button type="button" class="btn btn-primary btn-sm" onclick="openCaptureModal('cust_photo', 'Take Member Photo')">📷 Camera</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('cust-photo-file').click()">📁 Upload</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="clearDocSlot('cust_photo')">✕</button>
+                    </div>
+                  </div>
+                  <div class="doc-slot">
+                    <label>Aadhaar Card Copy (Safety)</label>
+                    <div id="cust-aadhaar-preview" class="doc-preview">
+                      <div style="font-size:22px;">🪪</div>
+                      <div>Aadhaar Card Placeholder</div>
+                    </div>
+                    <input id="cust-aadhaar-file" type="file" accept="image/*,application/pdf" class="hidden" onchange="handleDocFile(this, 'cust_aadhaar')" />
+                    <div class="doc-actions">
+                      <button type="button" class="btn btn-primary btn-sm" onclick="openCaptureModal('cust_aadhaar', 'Capture Aadhaar Card')">📷 Camera</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('cust-aadhaar-file').click()">📁 Upload</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="clearDocSlot('cust_aadhaar')">✕</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="checkbox-row">
+                    <input id="cust-waiver" type="checkbox" checked /> Pool &amp; Kids Play Liability Waiver Signed
+                  </label>
+                </div>
+                <button type="submit" id="cust-submit-btn" class="btn btn-primary">Register Member</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>👥 Registered Members</span>
+                <input id="cust-search" type="search" placeholder="Search name or phone..." style="max-width:220px;" oninput="loadCustomers()" />
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Member</th><th>Phone</th><th>Type / Safety</th><th>Waiver</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="customers-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: MEMBERSHIPS & QR PASSES -->
+        <section id="tab-memberships" class="tab-section hidden">
+          <div class="grid grid-2" style="align-items:start; margin-bottom:16px;">
+            <div class="card">
+              <div class="card-title"><span>💳 Issue New Membership &amp; QR Pass</span></div>
+              <form id="membership-form">
+                <div class="form-group">
+                  <label for="mem-customer">Member *</label>
+                  <select id="mem-customer" required></select>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="mem-plan">Membership Plan *</label>
+                    <select id="mem-plan" required onchange="updateMembershipPricePreview()"></select>
+                    <div style="font-size:11px; color:var(--muted); margin-top:3px;">Only plans where all linked facilities are open appear here.</div>
+                  </div>
+                  <div>
+                    <label for="mem-discount-pct">Discount (%)</label>
+                    <input id="mem-discount-pct" type="number" min="0" max="100" step="0.5" value="0" oninput="updateMembershipPricePreview()" />
+                  </div>
+                  <div>
+                    <label for="mem-payment">Payment Method</label>
+                    <select id="mem-payment" onchange="toggleMembershipCashBox()">
+                      <option value="upi">UPI / QR Pay</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                      <option value="online">Online</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="mem-cash-wrap" class="form-row hidden" style="background:#fefce8; border:1px solid #fde047; border-radius:8px; padding:10px; margin-bottom:10px;">
+                  <div>
+                    <label for="mem-cash-given">Cash Received from Customer (<span class="currency-sym-label">₹</span>)</label>
+                    <input id="mem-cash-given" type="number" min="0" step="0.01" placeholder="Enter cash given" oninput="updateMembershipPricePreview()" />
+                  </div>
+                  <div style="display:flex; flex-direction:column; justify-content:center;">
+                    <div style="font-size:11px; color:var(--muted); font-weight:700;">CHANGE TO RETURN</div>
+                    <div id="mem-cash-change" style="font-size:18px; font-weight:800; color:#15803d;">₹0</div>
+                  </div>
+                </div>
+                <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px; padding:10px 12px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
+                  <span id="mem-price-breakdown" style="font-size:12px; color:#334155;">Select a plan</span>
+                  <strong id="mem-price-total" style="font-size:16px; color:#0369a1;">₹0</strong>
+                </div>
+                <button type="submit" class="btn btn-primary">Create Membership &amp; Generate QR</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>📋 Available Plans</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="switchTab('admin')">+ Manage Plans</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Plan</th><th>Zones</th><th>Validity / Visits</th><th>Price</th></tr></thead>
+                  <tbody id="plans-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>🎟️ Active &amp; Past Memberships</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Member</th><th>Plan</th><th>QR Code</th><th>Valid Until</th><th>Visits Left</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="memberships-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: EMPLOYEE MAINTENANCE SERVICES -->
+        <section id="tab-maintenance" class="tab-section hidden">
+          <div class="grid grid-2" style="margin-bottom:16px; align-items:start;">
+            <div class="card">
+              <div class="card-title"><span>🧪 Log Maintenance / Pool Water Inspection</span></div>
+              <form id="maint-log-form">
+                <div class="form-row">
+                  <div>
+                    <label for="mlog-zone">Facility Zone</label>
+                    <select id="mlog-zone" onchange="toggleWaterFields()">
+                      <option value="swimming_pool">🏊 Swimming Pool</option>
+                      <option value="kids_play">🧸 Kids Play Area</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="mlog-type">Service / Log Type</label>
+                    <select id="mlog-type" onchange="toggleWaterFields()">
+                      <option value="pool_water_check">Pool Water Chemistry Check</option>
+                      <option value="sanitization">Sanitization &amp; Disinfection</option>
+                      <option value="safety_inspection">Equipment Safety Inspection</option>
+                      <option value="repair">Equipment Repair</option>
+                      <option value="general">General Maintenance</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="water-chem-fields" class="form-row">
+                  <div>
+                    <label for="mlog-cl">Chlorine (ppm, ideal 1.0-3.0)</label>
+                    <input id="mlog-cl" type="number" step="0.1" placeholder="2.0" />
+                  </div>
+                  <div>
+                    <label for="mlog-ph">pH Level (ideal 7.2-7.8)</label>
+                    <input id="mlog-ph" type="number" step="0.1" placeholder="7.4" />
+                  </div>
+                  <div>
+                    <label for="mlog-temp">Water Temp (&deg;C)</label>
+                    <input id="mlog-temp" type="number" step="0.5" placeholder="28.0" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="mlog-task">Link to Assigned Task (Optional)</label>
+                    <select id="mlog-task"><option value="">-- Ad-hoc Log --</option></select>
+                  </div>
+                  <div>
+                    <label for="mlog-status">Safety Status (auto-checked for water)</label>
+                    <select id="mlog-status">
+                      <option value="">Auto Evaluate / OK</option>
+                      <option value="ok">OK / Safe</option>
+                      <option value="attention">Needs Attention</option>
+                      <option value="critical">Critical Hazard</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="mlog-notes">Inspection Notes</label>
+                  <textarea id="mlog-notes" rows="2" placeholder="Describe chemical adjustments, filter backwash, mat sanitization, or repairs..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Save Maintenance Log</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>📌 Assign Maintenance Task</span></div>
+              <form id="maint-task-form">
+                <div class="form-group">
+                  <label for="mtask-title">Task Title *</label>
+                  <input id="mtask-title" required placeholder="e.g. Clean pool skimmer baskets & vacuum deck" />
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="mtask-zone">Zone</label>
+                    <select id="mtask-zone">
+                      <option value="swimming_pool">Swimming Pool</option>
+                      <option value="kids_play">Kids Play Area</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="mtask-cat">Category</label>
+                    <select id="mtask-cat">
+                      <option value="water_quality">Water Quality</option>
+                      <option value="sanitization">Sanitization</option>
+                      <option value="equipment_safety">Equipment Safety</option>
+                      <option value="cleaning">Cleaning</option>
+                      <option value="repair">Repair</option>
+                      <option value="inspection">Inspection</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="mtask-priority">Priority</label>
+                    <select id="mtask-priority">
+                      <option value="low">Low</option>
+                      <option value="medium" selected>Medium</option>
+                      <option value="high">High</option>
+                      <option value="critical">Critical</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="mtask-emp">Assign Employee</label>
+                    <select id="mtask-emp"><option value="">-- Unassigned --</option></select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="mtask-desc">Instructions</label>
+                  <input id="mtask-desc" placeholder="Checklist details..." />
+                </div>
+                <button type="submit" class="btn btn-success">Create Task</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="card-title"><span>📋 Maintenance Task Queue</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Task</th><th>Zone</th><th>Assigned</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead>
+                  <tbody id="maint-tasks-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-title"><span>📖 Maintenance &amp; Water Safety Logs</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Time</th><th>Zone</th><th>Type / Readings</th><th>Staff</th><th>Status</th></tr></thead>
+                  <tbody id="maint-logs-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: WALK-IN GUEST ENTRY & BILLING -->
+        <section id="tab-walkin" class="tab-section hidden">
+          <div class="grid grid-2" style="align-items:start;">
+            <div class="card">
+              <div class="card-title">
+                <span>🚶 Walk-In Entry &amp; Bill Generator (No Registration Needed)</span>
+              </div>
+              <form id="walkin-form">
+                <div class="form-row">
+                  <div>
+                    <label for="wi-guardian-name">Guardian Full Name *</label>
+                    <input id="wi-guardian-name" required placeholder="e.g. Suresh Verma" />
+                  </div>
+                  <div>
+                    <label for="wi-guardian-phone">Guardian Phone *</label>
+                    <input id="wi-guardian-phone" required placeholder="e.g. 9876501234" />
+                  </div>
+                  <div>
+                    <label for="wi-guardian-email">Guardian Email (For Invoice)</label>
+                    <input id="wi-guardian-email" type="email" placeholder="e.g. suresh@example.com" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="wi-guardian-aadhaar">Guardian Aadhaar / ID (Optional Safety)</label>
+                    <input id="wi-guardian-aadhaar" maxlength="14" placeholder="e.g. 1234 5678 9012" />
+                  </div>
+                  <div>
+                    <label for="wi-zone">Area / Access Selection *</label>
+                    <select id="wi-zone" onchange="updateWalkInBillPreview()">
+                      <option value="kids_play">🧸 Kids Play Area Only</option>
+                      <option value="swimming_pool">🏊 Swimming Pool Only</option>
+                      <option value="both">🌟 Both (Swimming Pool + Kids Play)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Dynamic Kids Attending Names (At least 1 required) -->
+                <div class="form-group">
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <label style="margin:0;">Kids Attending Names * (At least 1 kid name required)</label>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="addWalkInKidInput()">+ Add Another Kid</button>
+                  </div>
+                  <div id="wi-kids-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+                </div>
+
+                <div class="form-row">
+                  <div>
+                    <label for="wi-kids-count">Total Kids Attending *</label>
+                    <input id="wi-kids-count" type="number" min="1" value="1" required oninput="updateWalkInBillPreview()" />
+                  </div>
+                  <div>
+                    <label for="wi-adults-count">Adults Entering (if swimming)</label>
+                    <input id="wi-adults-count" type="number" min="0" value="0" oninput="updateWalkInBillPreview()" />
+                  </div>
+                  <div>
+                    <label for="wi-discount">Discount (%)</label>
+                    <input id="wi-discount" type="number" min="0" max="100" step="0.5" value="0" oninput="updateWalkInBillPreview()" />
+                  </div>
+                </div>
+
+                <!-- Optional Popcorn, Snacks & Cool Drinks Order -->
+                <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:12px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+                    <label style="margin:0; font-weight:700;">🍿 Order Popcorn, Snacks &amp; Cool Drinks (Optional)</label>
+                    <span id="wi-food-total-badge" style="font-size:12px; font-weight:700; color:var(--primary);">Food: ₹0</span>
+                  </div>
+                  <div id="wi-food-cat-pills" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                    <button type="button" class="btn btn-primary btn-sm wi-fcat-btn" data-cat="" onclick="filterWalkInFoodCat('')">All</button>
+                    <button type="button" class="btn btn-outline btn-sm wi-fcat-btn" data-cat="popcorn" onclick="filterWalkInFoodCat('popcorn')">🍿 Popcorn</button>
+                    <button type="button" class="btn btn-outline btn-sm wi-fcat-btn" data-cat="snacks" onclick="filterWalkInFoodCat('snacks')">🍟 Snacks</button>
+                    <button type="button" class="btn btn-outline btn-sm wi-fcat-btn" data-cat="cool_drinks" onclick="filterWalkInFoodCat('cool_drinks')">🥤 Cool Drinks</button>
+                    <button type="button" class="btn btn-outline btn-sm wi-fcat-btn" data-cat="combo" onclick="filterWalkInFoodCat('combo')">🎁 Combos</button>
+                  </div>
+                  <div id="wi-food-picker" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(195px, 1fr)); gap:8px; max-height:210px; overflow:auto;"></div>
+                </div>
+
+                <div class="form-row">
+                  <div>
+                    <label for="wi-payment">Payment Method</label>
+                    <select id="wi-payment" onchange="toggleWalkInCashBox()">
+                      <option value="upi">UPI / QR Pay</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                      <option value="online">Online</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="wi-notes">Notes / Allergies</label>
+                    <input id="wi-notes" placeholder="Optional safety notes" />
+                  </div>
+                </div>
+
+                <div id="wi-cash-wrap" class="form-row hidden" style="background:#fefce8; border:1px solid #fde047; border-radius:8px; padding:10px; margin-bottom:12px;">
+                  <div>
+                    <label for="wi-cash-given">Cash Received from Customer (<span class="currency-sym-label">₹</span>)</label>
+                    <input id="wi-cash-given" type="number" min="0" step="0.01" placeholder="Enter cash given" oninput="updateWalkInBillPreview()" />
+                  </div>
+                  <div style="display:flex; flex-direction:column; justify-content:center;">
+                    <div style="font-size:11px; color:var(--muted); font-weight:700;">CHANGE TO RETURN</div>
+                    <div id="wi-cash-change" style="font-size:18px; font-weight:800; color:#15803d;">₹0</div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="checkbox-row">
+                    <input id="wi-waiver" type="checkbox" checked /> Guardian confirmed safety rules &amp; liability waiver
+                  </label>
+                </div>
+
+                <!-- Live Bill Summary Box -->
+                <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:12px 14px; margin-bottom:12px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div>
+                      <div style="font-size:12px; color:#0369a1; font-weight:700;">BILL SUMMARY</div>
+                      <div id="wi-bill-breakdown" style="font-size:13px; color:#334155;">1 guest × ₹249</div>
+                    </div>
+                    <div style="text-align:right;">
+                      <div style="font-size:11px; color:var(--muted); font-weight:700;">TOTAL PAYABLE</div>
+                      <div id="wi-bill-total" style="font-size:24px; font-weight:800; color:#0369a1;">₹249</div>
+                    </div>
+                  </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary" style="width:100%; padding:11px;">🧾 Generate Bill &amp; Check In</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>🟢 Walk-In Guests &amp; Bills</span>
+                <select id="wi-filter-status" style="max-width:160px;" onchange="loadWalkInsTab()">
+                  <option value="">All Walk-Ins</option>
+                  <option value="inside">Currently Inside</option>
+                  <option value="checked_out">Checked Out</option>
+                </select>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Bill # / Time</th><th>Guardian</th><th>Kids Attending</th><th>Area</th><th>Total</th><th>Status</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody id="walkin-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: FOOD & SNACKS MENU + COUNTER ORDERS -->
+        <section id="tab-food" class="tab-section hidden">
+          <div class="grid grid-2" style="align-items:start;">
+            <div style="display:grid; gap:16px;">
+              <div class="card">
+                <div class="card-title">
+                  <span>🍿 Popcorn, Snacks &amp; Cool Drinks Menu</span>
+                  <div id="food-cat-pills" style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm food-cat-btn" data-cat="" onclick="filterFoodMenuCat('')">All</button>
+                    <button type="button" class="btn btn-outline btn-sm food-cat-btn" data-cat="popcorn" onclick="filterFoodMenuCat('popcorn')">🍿 Popcorn</button>
+                    <button type="button" class="btn btn-outline btn-sm food-cat-btn" data-cat="snacks" onclick="filterFoodMenuCat('snacks')">🍟 Snacks</button>
+                    <button type="button" class="btn btn-outline btn-sm food-cat-btn" data-cat="cool_drinks" onclick="filterFoodMenuCat('cool_drinks')">🥤 Cool Drinks</button>
+                    <button type="button" class="btn btn-outline btn-sm food-cat-btn" data-cat="combo" onclick="filterFoodMenuCat('combo')">🎁 Combos</button>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>Item</th><th>Category</th><th>Price</th><th>Status</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody id="food-menu-body"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="food-admin-card" class="card">
+                <div class="card-title">
+                  <span id="food-form-title">➕ Add / Edit Menu Item (Admin)</span>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="resetFoodItemForm()">+ New Item</button>
+                </div>
+                <form id="food-item-form">
+                  <input id="food-edit-id" type="hidden" />
+                  <div class="form-row">
+                    <div>
+                      <label for="food-name">Item Name *</label>
+                      <input id="food-name" required placeholder="e.g. Butter Popcorn Tub" />
+                    </div>
+                    <div>
+                      <label for="food-category">Category *</label>
+                      <select id="food-category">
+                        <option value="popcorn">🍿 Popcorn</option>
+                        <option value="snacks">🍟 Snacks</option>
+                        <option value="cool_drinks">🥤 Cool Drinks</option>
+                        <option value="combo">🎁 Combo</option>
+                        <option value="other">🍽️ Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="food-price">Price (<span class="currency-sym-label">₹</span>) *</label>
+                      <input id="food-price" type="number" min="1" step="0.01" required placeholder="99" />
+                    </div>
+                  </div>
+                  <div class="form-row">
+                    <div>
+                      <label for="food-desc">Description</label>
+                      <input id="food-desc" placeholder="Portion size or flavor details" />
+                    </div>
+                    <div style="display:flex; align-items:flex-end; padding-bottom:6px;">
+                      <label class="checkbox-row">
+                        <input id="food-available" type="checkbox" checked /> Available for ordering
+                      </label>
+                    </div>
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm">Save Menu Item</button>
+                </form>
+              </div>
+            </div>
+
+            <div style="display:grid; gap:16px;">
+              <div class="card">
+                <div class="card-title">
+                  <span>🛒 Counter Order &amp; Quick Billing</span>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="clearCafeCart()">Clear Cart</button>
+                </div>
+                <form id="food-order-form">
+                  <div id="cafe-cart-list" style="margin-bottom:12px;"></div>
+                  <div class="form-row">
+                    <div>
+                      <label for="fo-name">Guest / Member Name</label>
+                      <input id="fo-name" placeholder="Counter Guest" />
+                    </div>
+                    <div>
+                      <label for="fo-phone">Phone (Optional)</label>
+                      <input id="fo-phone" placeholder="9876501234" />
+                    </div>
+                  </div>
+                  <div class="form-row">
+                    <div>
+                      <label for="fo-payment">Payment Method</label>
+                      <select id="fo-payment" onchange="toggleFoodOrderCashBox()">
+                        <option value="cash">Cash</option>
+                        <option value="upi">UPI / QR Pay</option>
+                        <option value="card">Card</option>
+                        <option value="online">Online</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="fo-notes">Notes</label>
+                      <input id="fo-notes" placeholder="e.g. No chilli, extra butter" />
+                    </div>
+                  </div>
+                  <div id="fo-cash-wrap" class="form-row" style="background:#fefce8; border:1px solid #fde047; border-radius:8px; padding:10px; margin-bottom:12px;">
+                    <div>
+                      <label for="fo-cash-given">Cash Given (<span class="currency-sym-label">₹</span>)</label>
+                      <input id="fo-cash-given" type="number" min="0" step="0.01" placeholder="Enter cash given" oninput="updateCafeOrderPreview()" />
+                    </div>
+                    <div style="display:flex; flex-direction:column; justify-content:center;">
+                      <div style="font-size:11px; color:var(--muted); font-weight:700;">CHANGE TO RETURN</div>
+                      <div id="fo-cash-change" style="font-size:18px; font-weight:800; color:#15803d;">₹0</div>
+                    </div>
+                  </div>
+                  <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:10px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
+                    <div>
+                      <div style="font-size:11px; color:#0369a1; font-weight:700;">ORDER TOTAL</div>
+                      <div id="fo-summary-text" style="font-size:12px; color:#334155;">0 items selected</div>
+                    </div>
+                    <div id="fo-total" style="font-size:22px; font-weight:800; color:#0369a1;">₹0</div>
+                  </div>
+                  <button type="submit" class="btn btn-success" style="width:100%; padding:10px;">🧾 Place Food Order &amp; Print Bill</button>
+                </form>
+              </div>
+
+              <div class="card">
+                <div class="card-title"><span>🧾 Recent Counter Food Orders</span></div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Order #</th><th>Guest</th><th>Items</th><th>Total</th><th>Bill</th></tr></thead>
+                    <tbody id="food-orders-body"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: FINANCIAL AUDIT (DAILY / WEEKLY / MONTHLY / YEARLY) -->
+        <section id="tab-finance" class="tab-section hidden">
+          <div class="grid grid-4" style="margin-bottom:16px;" id="fin-kpis"></div>
+
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-title">
+              <span>📊 Financial Audit Breakdown (Walk-Ins + Memberships − Salaries &amp; Expenses)</span>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm fin-period-btn" data-period="daily" onclick="loadFinanceTab('daily')">Daily</button>
+                <button type="button" class="btn btn-outline btn-sm fin-period-btn" data-period="weekly" onclick="loadFinanceTab('weekly')">Weekly</button>
+                <button type="button" class="btn btn-outline btn-sm fin-period-btn" data-period="monthly" onclick="loadFinanceTab('monthly')">Monthly</button>
+                <button type="button" class="btn btn-outline btn-sm fin-period-btn" data-period="yearly" onclick="loadFinanceTab('yearly')">Yearly</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="exportFinanceCSV()">⬇ Export Financial CSV</button>
+              </div>
+            </div>
+            <div class="grid grid-2">
+              <div>
+                <h4 style="margin:0 0 8px; font-size:13px;">Revenue &amp; Net Profit by Period (<span id="fin-period-label">Daily</span>)</h4>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Period</th><th>Walk-In</th><th>Membership</th><th>Food</th><th>Revenue</th><th>Salaries &amp; Exp.</th><th>Net Profit</th></tr></thead>
+                    <tbody id="fin-buckets-body"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 style="margin:0 0 8px; font-size:13px;">Current Scope Breakdown</h4>
+                <div id="fin-breakdowns" style="display:grid; gap:10px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2" style="margin-bottom:16px; align-items:start;">
+            <div class="card">
+              <div class="card-title"><span>💸 Record Staff Salary / Center Expense</span></div>
+              <form id="expense-form">
+                <div class="form-row">
+                  <div>
+                    <label for="exp-category">Expense Category *</label>
+                    <select id="exp-category" onchange="toggleExpenseStaffField()">
+                      <option value="salary">👷 Employee Salary</option>
+                      <option value="maintenance">🛠️ Pool / Play Maintenance</option>
+                      <option value="utilities">💡 Utilities (Electricity / Water)</option>
+                      <option value="supplies">🧴 Chemicals / Supplies</option>
+                      <option value="rent">🏢 Rent / Lease</option>
+                      <option value="marketing">📣 Marketing</option>
+                      <option value="other">📦 Other Expense</option>
+                    </select>
+                  </div>
+                  <div id="exp-staff-wrap">
+                    <label for="exp-employee">Select Staff (Auto-fills Salary)</label>
+                    <select id="exp-employee" onchange="applyEmployeeSalaryPreset()"><option value="">-- Select Employee --</option></select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="exp-title">Description / Title *</label>
+                    <input id="exp-title" required placeholder="e.g. November Salary - Maya Lin" />
+                  </div>
+                  <div>
+                    <label for="exp-amount">Amount (<span class="currency-sym-label">₹</span>) *</label>
+                    <input id="exp-amount" type="number" min="1" step="0.01" required placeholder="22000" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="exp-date">Date *</label>
+                    <input id="exp-date" type="date" required />
+                  </div>
+                  <div>
+                    <label for="exp-payment">Payment Method</label>
+                    <select id="exp-payment">
+                      <option value="bank_transfer">Bank Transfer / NEFT</option>
+                      <option value="upi">UPI</option>
+                      <option value="cash">Cash</option>
+                      <option value="card">Card</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="exp-notes">Notes / Remarks</label>
+                  <input id="exp-notes" placeholder="Optional voucher remarks" />
+                </div>
+                <button type="submit" class="btn btn-primary">Record Expense &amp; Generate Voucher</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>📑 Salaries &amp; Expenses Ledger</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Date</th><th>Voucher</th><th>Category / Title</th><th>Amount</th><th>Actions</th></tr></thead>
+                  <tbody id="fin-exp-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>🧾 Itemized Revenue Ledger (Walk-In &amp; Membership Bills)</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Time</th><th>Bill / Ref</th><th>Source</th><th>Guest / Member</th><th>Facility</th><th>Kids</th><th>Payment</th><th>Amount</th><th>Staff</th><th>Bill</th></tr>
+                </thead>
+                <tbody id="fin-tx-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: AUDIT HISTORY -->
+        <section id="tab-audit" class="tab-section hidden">
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-title">
+              <span>📜 Instant Audit Search &amp; Filters</span>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="resetAuditFilters()">Clear Filters</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="exportAuditCSV()">⬇ CSV</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="exportAuditZip()">🗜 Export Zipped Excel (.xlsx.zip)</button>
+              </div>
+            </div>
+
+            <div style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:12px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+              <div id="audit-stats-summary" style="font-size:12px; color:#334155;">Loading 1-month retention stats...</div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <select id="audit-scope" style="width:auto; padding:5px 8px; font-size:12px;" onchange="loadAuditTab()">
+                  <option value="active">Active (Last 1 Month)</option>
+                  <option value="archived">Archived (&gt; 1 Month)</option>
+                  <option value="all">All Logs</option>
+                </select>
+                <button type="button" class="btn btn-outline btn-sm" onclick="archiveOldAuditLogs()">📦 Archive (&gt; 1 Month)</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="cleanupExportedAuditLogs()">🧹 Cleanup Exported Old Logs</button>
+                <button type="button" class="btn btn-success btn-sm" onclick="sendAuditEmailNow()">📧 Email Report Now</button>
+              </div>
+            </div>
+
+            <!-- 1-Click Quick Filter Chips -->
+            <div class="demo-pills" style="margin-top:0; margin-bottom:12px;">
+              <button type="button" class="demo-pill" onclick="setAuditChip('')">All Events</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('walkin')">🚶 Walk-Ins &amp; Bills</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('expense')">💸 Salaries &amp; Expenses</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('access')">🚪 QR Access &amp; Denials</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('customer')">👨‍👧 Members &amp; Aadhaar</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('membership,plan')">🎟️ Memberships &amp; Plans</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('employee,auth')">👷 Staff &amp; Logins</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('maintenance_task,maintenance_log,zone')">🛠️ Maintenance &amp; Facilities</button>
+              <button type="button" class="demo-pill" onclick="setAuditChip('settings')">💱 Center &amp; Settings</button>
+            </div>
+
+            <div class="form-row" style="margin-bottom:0;">
+              <div style="grid-column: span 2;">
+                <label for="audit-q">Search Anything (Name, Phone, QR Code, Staff, Action, ID)</label>
+                <input id="audit-q" type="search" placeholder="Type any keyword e.g. Priya, PA-1001, denied, Aadhaar, INR..." oninput="debouncedAuditSearch()" />
+              </div>
+              <div>
+                <label for="audit-entity">Category</label>
+                <select id="audit-entity" onchange="loadAuditTab()">
+                  <option value="">All Categories</option>
+                  <option value="walkin">Walk-Ins &amp; Bills</option>
+                  <option value="expense">Salaries &amp; Expenses</option>
+                  <option value="access">QR Access</option>
+                  <option value="customer">Members</option>
+                  <option value="membership,plan">Memberships &amp; Plans</option>
+                  <option value="employee,auth">Staff &amp; Logins</option>
+                  <option value="maintenance_task,maintenance_log,zone">Maintenance &amp; Facilities</option>
+                  <option value="settings">Settings</option>
+                </select>
+              </div>
+              <div>
+                <label for="audit-actor">Staff / Actor</label>
+                <input id="audit-actor" placeholder="e.g. admin, desk" oninput="debouncedAuditSearch()" />
+              </div>
+              <div>
+                <label for="audit-from">From Date</label>
+                <input id="audit-from" type="date" onchange="loadAuditTab()" />
+              </div>
+              <div>
+                <label for="audit-to">To Date</label>
+                <input id="audit-to" type="date" onchange="loadAuditTab()" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>🔎 Audit Trail Results</span>
+              <span class="badge badge-info" id="audit-count-badge">0 records</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Summary</th><th>Details</th></tr>
+                </thead>
+                <tbody id="audit-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: ADMIN, ZONES & CLOUD/MOBILE -->
+        <section id="tab-admin" class="tab-section hidden">
+          <div class="grid grid-2" style="margin-bottom:16px; align-items:start;">
+            <div class="card">
+              <div class="card-title"><span>🏢 Center Profile, Currency &amp; Walk-In Rates</span></div>
+              <form id="settings-form">
+                <div class="form-row">
+                  <div>
+                    <label for="set-arena-name">Center Name *</label>
+                    <input id="set-arena-name" placeholder="PlayArena Center" required />
+                  </div>
+                  <div>
+                    <label for="set-arena-phone">Center Phone</label>
+                    <input id="set-arena-phone" placeholder="+91 98765 43210" />
+                  </div>
+                  <div>
+                    <label for="set-arena-email">Center Email (Shown on Bills &amp; Emails)</label>
+                    <input id="set-arena-email" type="email" placeholder="contact@playarena.in" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="set-arena-address">Center Address (Shown on Printable Bills)</label>
+                  <input id="set-arena-address" placeholder="Plot 42, Sports Complex Road, Hyderabad" />
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="set-currency-preset">Currency Preset</label>
+                    <select id="set-currency-preset" onchange="applyCurrencyPreset()">
+                      <option value="INR|₹">INR (₹) — Indian Rupee</option>
+                      <option value="USD|$">USD ($) — US Dollar</option>
+                      <option value="EUR|€">EUR (€) — Euro</option>
+                      <option value="GBP|£">GBP (£) — British Pound</option>
+                      <option value="AED|د.إ">AED (د.إ) — UAE Dirham</option>
+                      <option value="SGD|S$">SGD (S$) — Singapore Dollar</option>
+                      <option value="CUSTOM">Custom Currency...</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="set-currency-code">Currency Code *</label>
+                    <input id="set-currency-code" value="INR" maxlength="6" required />
+                  </div>
+                  <div>
+                    <label for="set-currency-symbol">Symbol *</label>
+                    <input id="set-currency-symbol" value="₹" maxlength="6" required />
+                  </div>
+                </div>
+                <div style="margin-bottom:8px;">
+                  <label style="margin-bottom:6px; display:block;">Center Facilities &amp; Walk-In Rates (<span class="currency-sym-label">₹</span>)</label>
+                  <div id="profile-facilities-rates" class="form-row" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom:0;"></div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="set-walkin-both">All-Facilities Combo Rate (<span class="currency-sym-label">₹</span>)</label>
+                    <input id="set-walkin-both" type="number" min="0" step="1" value="449" required />
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Save Center &amp; Currency Settings</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>🏟️ Facilities Provided, Rates &amp; Status</span></div>
+              <div id="admin-zones-list" style="margin-bottom:14px;"></div>
+              <div style="border-top:1px solid var(--border); padding-top:12px;">
+                <strong style="font-size:13px; display:block; margin-bottom:8px;">➕ Add New Facility (Dynamically updates all dropdowns)</strong>
+                <form id="facility-form">
+                  <div class="form-row">
+                    <div>
+                      <label for="fac-name">Facility Name *</label>
+                      <input id="fac-name" required placeholder="e.g. Trampoline Park" />
+                    </div>
+                    <div>
+                      <label for="fac-price">Walk-In Price (<span class="currency-sym-label">₹</span>) *</label>
+                      <input id="fac-price" type="number" min="0" step="1" value="349" required />
+                    </div>
+                    <div>
+                      <label for="fac-cap">Max Capacity *</label>
+                      <input id="fac-cap" type="number" min="1" value="35" required />
+                    </div>
+                  </div>
+                  <div class="form-row">
+                    <div>
+                      <label for="fac-desc">Description</label>
+                      <input id="fac-desc" placeholder="e.g. Indoor trampoline &amp; foam pit" />
+                    </div>
+                    <div style="display:flex; align-items:flex-end;">
+                      <button type="submit" class="btn btn-success btn-sm" style="width:100%;">Add Facility</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2" style="margin-bottom:16px; align-items:start;">
+            <div class="card">
+              <div class="card-title">
+                <span id="plan-form-title">➕ Add Membership Type</span>
+                <button type="button" id="plan-cancel-btn" class="btn btn-outline btn-sm hidden" onclick="resetPlanForm()">Cancel Edit</button>
+              </div>
+              <form id="plan-form">
+                <input type="hidden" id="plan-edit-id" value="" />
+                <div class="form-group">
+                  <label for="plan-name">Membership Name *</label>
+                  <input id="plan-name" required placeholder="e.g. Kids Weekend Splash &amp; Play" />
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label>Linked Facilities (Select 1 or more) *</label>
+                    <div id="plan-zones-box" style="display:flex; flex-wrap:wrap; gap:8px; padding:8px; border:1px solid var(--border); border-radius:8px; background:var(--surface-alt);"></div>
+                  </div>
+                  <div>
+                    <label for="plan-type">Plan Type</label>
+                    <select id="plan-type" onchange="togglePlanVisitsField()">
+                      <option value="unlimited">Unlimited (Time-based)</option>
+                      <option value="visit_pack">Visit Pack (Fixed Entries)</option>
+                      <option value="day_pass">Day Pass</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="plan-duration">Duration (Days) *</label>
+                    <input id="plan-duration" type="number" min="1" value="30" required />
+                  </div>
+                  <div id="plan-visits-wrap">
+                    <label for="plan-visits">Total Visits (0 = Unlimited)</label>
+                    <input id="plan-visits" type="number" min="0" value="0" />
+                  </div>
+                  <div>
+                    <label for="plan-price">Price (<span class="currency-sym-label">₹</span>) *</label>
+                    <input id="plan-price" type="number" min="0" step="0.01" placeholder="1499" required />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="plan-desc">Description</label>
+                  <input id="plan-desc" placeholder="Short description shown to staff &amp; members" />
+                </div>
+                <button type="submit" id="plan-submit-btn" class="btn btn-success">Add Membership Plan</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><span>🎟️ All Membership Plans</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Plan</th><th>Type &amp; Duration</th><th>Price</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody id="admin-plans-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2" style="margin-bottom:16px;">
+            <div class="card">
+              <div class="card-title"><span>☁️ Cloud &amp; Mobile App Access</span></div>
+              <p style="font-size:13px; color:var(--muted); margin-top:0;">
+                This backend exposes a CORS-enabled REST API (<code>/api/v1/*</code>) ready for Cloud PostgreSQL deployment and mobile clients.
+              </p>
+              <div style="background:var(--surface-alt); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:13px; margin-bottom:12px;">
+                <div><strong>Member Mobile Pass:</strong> <a id="mobile-url-link" href="/mobile" target="_blank"></a></div>
+                <div style="margin-top:6px;"><strong>Staff Mobile QR Scanner:</strong> <a id="scanner-url-link" href="/scanner" target="_blank"></a></div>
+                <div style="margin-top:6px;"><strong>API Health Endpoint:</strong> <a href="/api/v1/health" target="_blank">/api/v1/health</a></div>
+              </div>
+              <div style="display:flex; align-items:center; gap:14px;">
+                <img id="mobile-portal-qr" width="110" height="110" alt="Mobile Portal QR" style="border:1px solid var(--border); border-radius:8px; padding:4px; background:#fff;" />
+                <div style="font-size:12px; color:var(--muted);">
+                  Scan this QR code from any phone on the same Wi-Fi (or cloud domain) to open the <strong>Member Mobile Pass</strong>.
+                </div>
+              </div>
+              <div style="border-top:1px solid var(--border); margin-top:14px; padding-top:12px;">
+                <strong style="font-size:13px; display:block; margin-bottom:8px;">📧 Email Delivery &amp; Periodic Audit (.xlsx.zip)</strong>
+                <form id="audit-email-form">
+                  <div class="form-row" style="margin-bottom:8px;">
+                    <label class="checkbox-row">
+                      <input id="set-customer-email-enabled" type="checkbox" checked /> Send Member Registration &amp; Invoices to Email
+                    </label>
+                    <label class="checkbox-row">
+                      <input id="set-audit-email-enabled" type="checkbox" /> Enable Periodic Audit Email Delivery
+                    </label>
+                  </div>
+                  <div class="form-row">
+                    <div>
+                      <label for="set-audit-email-to">Recipient Email</label>
+                      <input id="set-audit-email-to" type="email" placeholder="owner@playarena.in" />
+                    </div>
+                    <div>
+                      <label for="set-audit-email-freq">Schedule Frequency</label>
+                      <select id="set-audit-email-freq">
+                        <option value="daily">Daily</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="monthly">Monthly</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:6px 0 8px;">
+                    <span style="font-size:11px; color:var(--muted); font-weight:600;">Quick SMTP Presets:</span>
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="applySMTPPreset('smtp.gmail.com', 587)">Gmail (587)</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="applySMTPPreset('smtp.office365.com', 587)">Outlook / M365 (587)</button>
+                    <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="applySMTPPreset('smtp.zoho.com', 587)">Zoho (587)</button>
+                  </div>
+                  <div class="form-row">
+                    <div>
+                      <label for="set-smtp-host">SMTP Host</label>
+                      <input id="set-smtp-host" placeholder="smtp.gmail.com" />
+                    </div>
+                    <div>
+                      <label for="set-smtp-port">SMTP Port</label>
+                      <input id="set-smtp-port" type="number" value="587" />
+                    </div>
+                    <div>
+                      <label for="set-smtp-from">From Email</label>
+                      <input id="set-smtp-from" placeholder="noreply@playarena.in" />
+                    </div>
+                  </div>
+                  <div class="form-row">
+                    <div>
+                      <label for="set-smtp-user">SMTP Username</label>
+                      <input id="set-smtp-user" placeholder="smtp login user" />
+                    </div>
+                    <div>
+                      <label for="set-smtp-pass">SMTP Password</label>
+                      <input id="set-smtp-pass" type="password" placeholder="Leave blank to keep existing" />
+                    </div>
+                  </div>
+                  <div style="font-size:11px; color:var(--muted); margin-bottom:6px;">Tip: Gmail requires 2-Step Verification + a 16-char Google App Password (regular Gmail passwords are rejected).</div>
+                  <div id="audit-email-status-note" style="font-size:11px; color:var(--muted); margin-bottom:8px;"></div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="submit" class="btn btn-primary btn-sm">Save Email Settings</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="sendTestCustomerEmail()">✉️ Send Test Email</button>
+                    <button type="button" class="btn btn-success btn-sm" onclick="sendAuditEmailNow()">📧 Send Audit Zip Now</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-title"><span>👷 Staff Directory</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Staff</th><th>Role</th><th>Safety ID</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody id="employees-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <div class="card">
+              <div class="card-title">
+                <span id="emp-form-title">🧑‍💼 Add Staff Account (Admin Only)</span>
+                <button type="button" id="emp-cancel-btn" class="btn btn-outline btn-sm hidden" onclick="resetEmployeeForm()">Cancel Edit</button>
+              </div>
+              <form id="employee-form">
+                <input type="hidden" id="emp-edit-id" value="" />
+                <div class="form-row">
+                  <div>
+                    <label for="emp-username">Username *</label>
+                    <input id="emp-username" required placeholder="e.g. john" />
+                  </div>
+                  <div>
+                    <label for="emp-fullname">Full Name *</label>
+                    <input id="emp-fullname" required placeholder="John Doe" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="emp-phone">Phone Number</label>
+                    <input id="emp-phone" placeholder="e.g. 9876543210" />
+                  </div>
+                  <div>
+                    <label for="emp-email">Email</label>
+                    <input id="emp-email" type="email" placeholder="staff@playarena.in" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="emp-role">Role</label>
+                    <select id="emp-role">
+                      <option value="front_desk">Front Desk</option>
+                      <option value="maintenance">Maintenance Tech</option>
+                      <option value="lifeguard">Lifeguard</option>
+                      <option value="play_attendant">Kids Play Attendant</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="emp-aadhaar-num">Aadhaar Number (Safety ID)</label>
+                    <input id="emp-aadhaar-num" maxlength="14" placeholder="e.g. 1234 5678 9012" />
+                  </div>
+                  <div>
+                    <label for="emp-salary">Monthly Salary (<span class="currency-sym-label">₹</span>)</label>
+                    <input id="emp-salary" type="number" min="0" step="100" value="20000" />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="emp-pass">Password <span id="emp-pass-hint">*</span></label>
+                    <input id="emp-pass" type="password" required placeholder="Minimum 6 chars" />
+                  </div>
+                  <div style="display:flex; align-items:flex-end; padding-bottom:8px;">
+                    <label class="checkbox-row">
+                      <input id="emp-active" type="checkbox" checked /> Active Staff Account
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Staff Photo & Aadhaar Card Copy Placeholders -->
+                <div class="doc-capture-grid">
+                  <div class="doc-slot">
+                    <label>Staff Photo (Safety ID)</label>
+                    <div id="emp-photo-preview" class="doc-preview">
+                      <div style="font-size:22px;">👤</div>
+                      <div>Staff Photo Placeholder</div>
+                    </div>
+                    <input id="emp-photo-file" type="file" accept="image/*" class="hidden" onchange="handleDocFile(this, 'emp_photo')" />
+                    <div class="doc-actions">
+                      <button type="button" class="btn btn-primary btn-sm" onclick="openCaptureModal('emp_photo', 'Take Staff Photo')">📷 Camera</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('emp-photo-file').click()">📁 Upload</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="clearDocSlot('emp_photo')">✕</button>
+                    </div>
+                  </div>
+                  <div class="doc-slot">
+                    <label>Staff Aadhaar Card Copy</label>
+                    <div id="emp-aadhaar-preview" class="doc-preview">
+                      <div style="font-size:22px;">🪪</div>
+                      <div>Aadhaar Card Placeholder</div>
+                    </div>
+                    <input id="emp-aadhaar-file" type="file" accept="image/*,application/pdf" class="hidden" onchange="handleDocFile(this, 'emp_aadhaar')" />
+                    <div class="doc-actions">
+                      <button type="button" class="btn btn-primary btn-sm" onclick="openCaptureModal('emp_aadhaar', 'Capture Staff Aadhaar')">📷 Camera</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('emp-aadhaar-file').click()">📁 Upload</button>
+                      <button type="button" class="btn btn-outline btn-sm" onclick="clearDocSlot('emp_aadhaar')">✕</button>
+                    </div>
+                  </div>
+                </div>
+
+                <button type="submit" id="emp-submit-btn" class="btn btn-primary">Create Employee</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- QR PASS MODAL -->
+  <div id="qr-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeQRModal()">
+    <div class="modal-card" style="text-align:center;">
+      <h3 id="qr-modal-name" style="margin:0 0 4px;">Member QR Pass</h3>
+      <div id="qr-modal-plan" style="font-size:13px; color:var(--muted); margin-bottom:14px;"></div>
+      <img id="qr-modal-img" width="220" height="220" alt="QR Pass" style="border:1px solid var(--border); border-radius:12px; padding:8px; background:#fff;" />
+      <div id="qr-modal-token" style="font-family:monospace; font-size:16px; font-weight:800; margin:10px 0;"></div>
+      <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:12px;">
+        <a id="qr-modal-mobile-link" href="#" target="_blank" class="btn btn-primary btn-sm">Open Mobile Pass</a>
+        <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">Print Pass</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeQRModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CAMERA CAPTURE MODAL (Photo / Aadhaar) -->
+  <div id="capture-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeCaptureModal()">
+    <div class="modal-card" style="max-width:500px; text-align:center;">
+      <h3 id="capture-modal-title" style="margin:0 0 10px;">Take Photo</h3>
+      <div class="camera-frame" style="margin:0 auto 12px;">
+        <video id="capture-video" playsinline muted></video>
+        <canvas id="capture-canvas" class="hidden"></canvas>
+      </div>
+      <div style="display:flex; gap:10px; justify-content:center;">
+        <button type="button" class="btn btn-success" onclick="takeSnapshot()">📸 Capture &amp; Use</button>
+        <button type="button" class="btn btn-outline" onclick="closeCaptureModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SAFETY DOCUMENT VIEWER MODAL -->
+  <div id="doc-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeDocModal()">
+    <div class="modal-card" style="max-width:560px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h3 id="doc-modal-title" style="margin:0;">Safety Verification</h3>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeDocModal()">Close</button>
+      </div>
+      <div id="doc-modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/vendor/jsQR.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

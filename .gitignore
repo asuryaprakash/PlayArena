@@ -1,0 +1,27 @@
+# Compiled binaries & build outputs
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.zip
+*.ico
+*.test
+*.out
+
+# Installer staging & distribution outputs
+dist/
+cmd/installer/payload/*
+!cmd/installer/payload/.gitkeep
+
+# Local runtime SQLite databases & logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+
+# OS / temporary files
+.DS_Store
+Thumbs.db
